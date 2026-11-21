@@ -1,0 +1,98 @@
+{
+  "daily": [
+    {
+      "cacheCreationTokens": 0,
+      "cacheReadTokens": 5376,
+      "date": "2026-11-17",
+      "inputTokens": 9827,
+      "modelBreakdowns": [
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 5376,
+          "cost": 0.0207916,
+          "inputTokens": 9827,
+          "modelName": "gpt-6.1-sol",
+          "outputTokens": 60
+        }
+      ],
+      "modelsUsed": [
+        "gpt-6.1-sol"
+      ],
+      "outputTokens": 60,
+      "totalCost": 0.0207916,
+      "totalTokens": 15263
+    },
+    {
+      "cacheCreationTokens": 0,
+      "cacheReadTokens": 54796,
+      "date": "2026-11-20",
+      "inputTokens": 144470,
+      "modelBreakdowns": [
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 38720,
+          "cost": 0.9109640000000001,
+          "inputTokens": 62726,
+          "modelName": "glm-5.3",
+          "outputTokens": 11031
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 7372,
+          "cost": 0.1199358,
+          "inputTokens": 38760,
+          "modelName": "gemini-4-neon",
+          "outputTokens": 40,
+          "storedCost": 0.1199358
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 8704,
+          "cost": 0.00849072,
+          "inputTokens": 42984,
+          "modelName": "glm-5.3-flash",
+          "outputTokens": 2012
+        }
+      ],
+      "modelsUsed": [
+        "glm-5.3",
+        "gemini-4-neon",
+        "glm-5.3-flash"
+      ],
+      "outputTokens": 13083,
+      "totalCost": 1.03939052,
+      "totalTokens": 387791
+    },
+    {
+      "cacheCreationTokens": 0,
+      "cacheReadTokens": 5152960,
+      "date": "2026-11-21",
+      "inputTokens": 975428,
+      "modelBreakdowns": [
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 5152960,
+          "cost": 3.672593800000001,
+          "inputTokens": 910427,
+          "modelName": "glm-5.3",
+          "outputTokens": 59629
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 0,
+          "cost": 0.016165149999999996,
+          "inputTokens": 65001,
+          "modelName": "glm-5.3-flash",
+          "outputTokens": 3246
+        }
+      ],
+      "modelsUsed": [
+        "glm-5.3",
+        "glm-5.3-flash"
+      ],
+      "outputTokens": 62875,
+      "totalCost": 3.688758950000001,
+      "totalTokens": 6381724
+    }
+  ]
+}

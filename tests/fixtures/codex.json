@@ -1,0 +1,77 @@
+{
+  "daily": [
+    {
+      "cacheCreationTokens": 0,
+      "cacheReadTokens": 163682816,
+      "costUSD": 0,
+      "date": "2026-11-20",
+      "inputTokens": 3547230,
+      "models": {
+        "gpt-6.2-astra": {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 62215168,
+          "inputTokens": 961306,
+          "isFallback": true,
+          "missingPricing": true,
+          "outputTokens": 76213,
+          "reasoningOutputTokens": 9671,
+          "totalTokens": 63252687
+        },
+        "gpt-6.2-sol": {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 101467648,
+          "inputTokens": 2585924,
+          "isFallback": false,
+          "missingPricing": true,
+          "outputTokens": 461232,
+          "reasoningOutputTokens": 123764,
+          "totalTokens": 104514804
+        }
+      },
+      "outputTokens": 537445,
+      "reasoningOutputTokens": 133435,
+      "totalTokens": 167767491
+    },
+    {
+      "cacheCreationTokens": 0,
+      "cacheReadTokens": 95972736,
+      "costUSD": 0.036843,
+      "date": "2026-11-21",
+      "inputTokens": 2543215,
+      "models": {
+        "gpt-6.1-terra": {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 0,
+          "inputTokens": 36503,
+          "isFallback": false,
+          "outputTokens": 68,
+          "reasoningOutputTokens": 30,
+          "totalTokens": 36571
+        },
+        "gpt-6.2-astra": {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 24918784,
+          "inputTokens": 510594,
+          "isFallback": true,
+          "missingPricing": true,
+          "outputTokens": 11548,
+          "reasoningOutputTokens": 1083,
+          "totalTokens": 25440926
+        },
+        "gpt-6.2-sol": {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 71053952,
+          "inputTokens": 1996118,
+          "isFallback": false,
+          "missingPricing": true,
+          "outputTokens": 174163,
+          "reasoningOutputTokens": 63832,
+          "totalTokens": 73224233
+        }
+      },
+      "outputTokens": 185779,
+      "reasoningOutputTokens": 64945,
+      "totalTokens": 98701730
+    }
+  ]
+}
