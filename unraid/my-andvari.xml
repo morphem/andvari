@@ -2,7 +2,7 @@
 <!--
   Unraid template for Andvari. Install path on the server:
     /boot/config/plugins/dockerMan/templates-user/my-andvari.xml
-  `./deploy.sh --template` copies it; deploy.sh then runs Unraid's update_container, so
+  `deploy.sh` (template option) copies it; deploy.sh then runs Unraid's update_container, so
   the Docker tab can edit and update the container.
   The ingest key is NOT here: it is a file in /mnt/user/appdata/andvari/secrets/.
   Lab log folders are mounted read-only, one folder each, never the whole home.

@@ -138,8 +138,14 @@ ok "backup done"
 step "6/7 Update the container (Unraid's update_container: pull :latest, recreate)"
 ssh "$SERVER" bash -s <<REMOTE | sed 's/^/    /'
 set -euo pipefail
+# update_container finds the template by parsing it; invalid XML makes it a silent no-op.
+php -r '\$d=new DOMDocument(); exit(@\$d->load("$TEMPLATE") ? 0 : 1);' \
+  || { echo "template is not valid XML: $TEMPLATE" >&2; exit 1; }
+want=\$(grep -o '<Repository>[^<]*' $TEMPLATE | sed 's/<Repository>//')
 /usr/local/emhttp/plugins/dynamix.docker.manager/scripts/update_container $APP_NAME >/dev/null
 docker inspect $APP_NAME >/dev/null 2>&1 || { echo "update_container made no container (pull failed?)" >&2; exit 1; }
+have=\$(docker inspect -f '{{.Config.Image}}' $APP_NAME)
+[ "\$have" = "\$want" ] || { echo "container runs \$have, template says \$want: not recreated" >&2; exit 1; }
 # update_container leaves a new container stopped: start it, keep the Docker tab's autostart on.
 [ "\$(docker inspect -f '{{.State.Running}}' $APP_NAME)" = true ] || docker start $APP_NAME >/dev/null
 grep -qx $APP_NAME /var/lib/docker/unraid-autostart || echo $APP_NAME >> /var/lib/docker/unraid-autostart

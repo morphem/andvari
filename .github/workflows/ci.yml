@@ -15,3 +15,6 @@ jobs:
         run: uv run pytest -q
       - name: Shell syntax
         run: bash -n deploy.sh
+      - name: Unraid template is valid XML
+        # Invalid XML (for example "--" inside a comment) makes update_container a silent no-op.
+        run: python3 -c "import xml.dom.minidom as m; m.parse('unraid/my-andvari.xml')"
