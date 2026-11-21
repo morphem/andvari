@@ -83,7 +83,8 @@ def parse(source: str, data: dict) -> list[Row]:
 
 def run_ccusage(source: str, since: str | None) -> dict:
     exe = shutil.which("ccusage") or os.path.expanduser("~/.local/bin/ccusage")
-    cmd = [exe, source, "daily", "--json", "-z", TIMEZONE, "--offline"]
+    # Online pricing: the cached (--offline) list lacks new models (gpt-6.2-*, 2026-11-21).
+    cmd = [exe, source, "daily", "--json", "-z", TIMEZONE]
     if since:
         cmd += ["--since", since]
     out = subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=600)
@@ -104,7 +105,7 @@ def upsert(conn: sqlite3.Connection, rows: list[Row], today: dt.date,
 
     Frozen-price rule: a stored row for a day before yesterday keeps its cost
     and priced_at unless its tokens changed. Rows for today and yesterday are
-    always refreshed.
+    always refreshed. A stored row with no cost (NULL) is never frozen.
     """
     stats = Stats()
     now = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
@@ -132,7 +133,8 @@ def upsert(conn: sqlite3.Connection, rows: list[Row], today: dt.date,
             stats.inserted += 1
             continue
         same_tokens = all(old[f] == values[f] for f in TOKEN_FIELDS)
-        if r.day < refresh_from and same_tokens:
+        # A row with no price is never frozen: a later price list may fill it.
+        if r.day < refresh_from and same_tokens and old["cost_usd_micros"] is not None:
             stats.frozen += 1
             continue
         same_all = same_tokens and all(

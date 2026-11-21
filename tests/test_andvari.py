@@ -137,3 +137,10 @@ def test_report_renders(conn):
     text = report.render(conn, dt.date(2026, 11, 20), TODAY)
     assert "TOTAL" in text and "gpt-6.2-sol" in text and "n/a" in text
     assert "anthropic" in text and "fee" in text
+
+
+def test_past_day_without_price_is_filled_later(conn):
+    upsert(conn, [make("2026-11-10", None)], dt.date(2026, 11, 10), "m", "p")
+    s = upsert(conn, [make("2026-11-10", 1500)], TODAY, "m", "p")
+    assert s.updated == 1
+    assert stored(conn, "2026-11-10", "claude-opus-5-5")["cost_usd_micros"] == 1500

@@ -45,16 +45,16 @@ python3 -c "import sqlite3, os; c = sqlite3.connect(os.path.expanduser(
 
 ## Decisions (owner, 2026-11-21)
 
-- **Reader = [ccusage](https://github.com/ryoppippi/ccusage) 20.0.51 (MIT),** installed at
+- **Reader = [ccusage](https://github.com/ccusage/ccusage) 20.0.51 (MIT),** installed at
   `~/.local/bin/ccusage`. Andvari calls `ccusage {claude,codex,opencode} daily --json
-  -z Europe/Warsaw --offline` and does not parse the session logs itself. ccusage dedupes
+  -z Europe/Warsaw` and does not parse the session logs itself. ccusage dedupes
   Claude streaming lines (checked: its cache-read totals match a dedupe on
   `message.id` + `requestId`).
 - **Token kinds stay apart.** `input` is fresh input only (no cache). For Codex, `reasoning`
   is a part of `output`, not added to it. Claude and OpenCode report no reasoning (NULL).
-- **Cost = value at API list price,** as ccusage computes it from its cached LiteLLM price list
-  (`--offline`). `NULL` when ccusage has no price for the model (today: `gpt-6.2-sol`,
-  `gpt-6.2-astra`). Codex gives one cost per day: the only priced model gets it; with more
+- **Cost = value at API list price,** as ccusage computes it from the current LiteLLM price list
+  (fetched online; the cached `--offline` list lacked `gpt-6.2-*` on 2026-11-21). `NULL` when
+  ccusage has no price for the model; a `NULL` row is never frozen, so a later price fills it. Codex gives one cost per day: the only priced model gets it; with more
   than one priced model it is split by tokens.
 - **Frozen prices.** A stored row for a day before yesterday is not overwritten unless its
   tokens changed, so its cost stays at the price of the day it was first recorded
