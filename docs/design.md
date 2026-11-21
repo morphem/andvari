@@ -61,9 +61,8 @@ for heavy analysis. No Postgres, Timescale, Influx or ClickHouse.
 1. **Oskar's usage** (per person; record only counts, never prompt text). Decide where the
    collector runs: inside each lab container, or one read-only host-side reader on docker-host
    that respects the lab safety rules.
-2. **Container** on docker-host (FastAPI + SQLite, Unraid template + `update_container`) with an
-   idempotent ingest API (app key); collectors push rows.
-3. **Dashboard page:** daily and weekly charts by provider, model and project, tokens and money.
+2. ~~Container~~ and ~~dashboard page~~: done 2026-11-21 (README "Deployed"). Still open: a
+   per-project split needs per-event data (see 6).
 4. **Huginn `llm_calls` and Brokkr `generations` ingest** through the same API.
 5. **Plan fees:** confirm the ChatGPT Plus fee; add plan changes as new `plan` rows.
 6. **Prices:** fill `price` for models ccusage cannot price; optionally a per-event table

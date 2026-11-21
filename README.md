@@ -3,8 +3,73 @@
 LLM usage ledger for the lab. It answers: how many tokens and how much money do we use, per
 day and per week, split by source, provider and model, with the price that was valid at the time.
 
-Step 1 (this version): one machine (`lab-host`, person `krzysztof`), three sources
-(Claude Code, Codex, OpenCode), a SQLite file and two commands. No container and no page yet.
+Step 1: one machine (`lab-host`, person `krzysztof`), three sources (Claude Code, Codex,
+OpenCode), a SQLite file and two commands. Step 2 (2026-11-21): a container on docker-host with an
+hourly ingest loop, a dashboard page, a JSON API and an ingest API for other apps.
+
+## Deployed (docker-host)
+
+| What | Where |
+|---|---|
+| Page (Authelia 2FA, group `admins`, no LAN bypass) | https://andvari.example.com (needs `andvari` in SWAG `SUBDOMAINS` for its certificate: see open items) |
+| LAN (page, JSON API, ingest API; no login) | http://192.168.1.10:4195 |
+| Container | `andvari`, image `andvari:latest` built on the host, template `unraid/my-andvari.xml` |
+| Data | `/mnt/user/appdata/andvari/andvari.sqlite`; ingest key `/mnt/user/appdata/andvari/secrets/ingest_key` (600, 99:100) |
+| Source copy for the build | `/mnt/user/appdata/andvari-src/` |
+| SWAG vhost | `deploy/andvari.subdomain.conf` → `appdata/swag/nginx/proxy-confs/` |
+| Authelia rule | homelab `unraid/sso/authelia/configuration.yml` (`andvari.example.com`, two_factor, `group:admins`) |
+
+Logs it reads, read-only, one bind mount each (never the whole home, never `lab-oskar`):
+
+| Host (`/mnt/user/appdata/lab-host/data/home/…`) | Container | ccusage variable |
+|---|---|---|
+| `.claude/projects` | `/logs/lab-host/claude/projects` | `CLAUDE_CONFIG_DIR=/logs/lab-host/claude` |
+| `.codex/sessions`, `.codex/archived_sessions` | `/logs/lab-host/codex/…` | `CODEX_HOME=/logs/lab-host/codex` |
+| `.local/share/opencode` | `/logs/lab-host/opencode` | `OPENCODE_DATA_DIR=/logs/lab-host/opencode` |
+
+ccusage needs nothing else from `.codex` (checked: the same totals as a run on the full home).
+OpenCode's WAL database reads fine from a read-only mount (checked in the container).
+
+Deploy: `./deploy/install-unraid.sh` (tests, sync, `docker build` on the host, recreate from the
+template, health check). `--swag` also copies the vhost and reloads SWAG. **Documented
+exception to constitution §5:** the repo has no remote, so there is no CI and no GHCR image. The
+image is built on the host (as for frigg). `update_container` pulls first and stops when the image
+is in no registry, so the script runs the command Unraid itself makes from the template
+(`unraid/template-command.php`, the same `xmlToCommand`). The Docker tab can still edit the
+container; it shows no "update ready".
+
+Server (`andvari/server.py`):
+
+- **Hourly loop** (no cron): for each space in `ANDVARI_SPACES` (`machine:person:/root`, comma
+  separated) it runs the ccusage ingest. The first run of a space with no rows reads all history
+  (backfill); later runs read the last 3 days. A log line per run:
+  `ingest lab-host since … done in …s: …`. `GET /api/status` shows the last run.
+- `GET /api/usage?days=7|30|all` or `?week=true`: daily rows (day, source, provider, model),
+  totals and the subscription block (value at API price vs pro-rated plan fee).
+- `GET /api/report?…`: the same text as `andvari report`.
+- `GET /api/health`.
+
+### Ingest API
+
+`POST /api/ingest` with `Authorization: Bearer <key from secrets/ingest_key>`. Only on the LAN
+port; SWAG answers 404 for this path. Body:
+
+```json
+{"machine": "docker-host", "person": "krzysztof", "rows": [
+  {"day": "2026-11-21", "source": "huginn", "model": "glm-5.3", "input": 1200,
+   "cache_write": 0, "cache_read": 800, "output": 300, "reasoning": null,
+   "cost_usd_micros": 4100}
+]}
+```
+
+- One row per (day, machine, person, source, model). The same rows again change nothing
+  (idempotent); the frozen-price rule applies. Provider and billing mode come from
+  `andvari/mapping.py`.
+- `source`, `machine`, `person`: lowercase `[a-z0-9._-]`. Token counts ≥ 0. `cost_usd_micros`
+  null = no price. Up to 10 000 rows per call.
+- Answers `{"inserted", "updated", "unchanged", "frozen"}`; 401 bad key; 409 when `machine` is a
+  space the server reads itself; 422 bad row; 503 no key on the server.
+- No client exists yet (Huginn, Brokkr, mini-pc later).
 
 ## How to run
 
@@ -17,6 +82,7 @@ uv run andvari report                # last 7 days
 uv run andvari report --days 30
 uv run andvari report --week         # Monday to today
 uv run pytest                        # tests (fixtures only, no ccusage call)
+ANDVARI_LOOP=0 uv run uvicorn andvari.server:app --port 4199   # page + API on the lab database
 ```
 
 ## Where the data is
@@ -69,6 +135,7 @@ python3 -c "import sqlite3, os; c = sqlite3.connect(os.path.expanduser(
   confirmed** by the owner), OpenCode Go 10 USD/month (opencode-go). The report compares the
   value at API list price of subscription rows per provider with the fee pro-rated to the
   period (fee × 12 / 365 per day).
-- **Stack:** Python (uv), SQLite, stdlib only at run time; pytest for tests.
+- **Stack:** Python (uv), SQLite; the CLI uses the standard library only, the server adds
+  FastAPI + uvicorn; pytest for tests. The page uses Chart.js 4.4.1 from jsDelivr (no build).
 
 Design and next steps: [`docs/design.md`](docs/design.md).
