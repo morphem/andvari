@@ -35,10 +35,13 @@ uv run pytest                        # tests (fixtures only, no ccusage call)
 Query it directly, for example:
 
 ```sh
-sqlite3 ~/.local/share/andvari/andvari.sqlite \
-  "SELECT provider, SUM(cache_read), SUM(output) FROM usage_daily
-   WHERE day >= date('now','-7 days') GROUP BY provider"
+python3 -c "import sqlite3, os; c = sqlite3.connect(os.path.expanduser(
+  '~/.local/share/andvari/andvari.sqlite')); print(c.execute(
+  \"SELECT provider, SUM(cache_read), SUM(output) FROM usage_daily
+    WHERE day >= date('now','-7 days') GROUP BY provider\").fetchall())"
 ```
+
+(The `sqlite3` command-line tool is not installed in the lab container; DuckDB or Python work.)
 
 ## Decisions (owner, 2026-11-21)
 
