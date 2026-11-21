@@ -13,11 +13,13 @@ SCHEMA = """
 -- cost_usd_micros: ccusage's value at API list price, in micro-dollars.
 --   NULL = ccusage has no price for the model.
 -- priced_at: the day the cost was computed (ccusage's price list of that day).
+-- source: claude, codex, opencode from ccusage; other names (huginn, brokkr, ...)
+--   come through POST /api/ingest. The app checks the name (SOURCE_RE).
 CREATE TABLE IF NOT EXISTS usage_daily (
     day             TEXT    NOT NULL,
     machine         TEXT    NOT NULL,
     person          TEXT    NOT NULL,
-    source          TEXT    NOT NULL CHECK (source IN ('claude', 'codex', 'opencode')),
+    source          TEXT    NOT NULL,
     provider        TEXT    NOT NULL,
     model           TEXT    NOT NULL,
     billing_mode    TEXT    NOT NULL,
@@ -69,12 +71,32 @@ def db_path() -> Path:
     return Path(os.environ.get("ANDVARI_DB") or DEFAULT_DB)
 
 
+def _drop_source_check(conn: sqlite3.Connection) -> None:
+    """Step 1 limited source to the three ccusage sources. The ingest API takes
+    other sources, so rebuild the table once without that CHECK."""
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='usage_daily'").fetchone()
+    if not row or "CHECK (source IN" not in row[0]:
+        return
+    conn.executescript("""
+        BEGIN;
+        ALTER TABLE usage_daily RENAME TO usage_daily_old;
+        """ + SCHEMA.split("-- Future override")[0] + """
+        INSERT INTO usage_daily SELECT * FROM usage_daily_old;
+        DROP TABLE usage_daily_old;
+        COMMIT;
+    """)
+
+
 def connect(path: Path | str | None = None) -> sqlite3.Connection:
     path = Path(path) if path else db_path()
     if str(path) != ":memory:":
         path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path)
+    conn = sqlite3.connect(path, timeout=30)
     conn.row_factory = sqlite3.Row
+    if str(path) != ":memory:":
+        conn.execute("PRAGMA journal_mode=WAL")  # the server reads while the scheduler writes
+    _drop_source_check(conn)
     conn.executescript(SCHEMA)
     conn.executemany("INSERT OR IGNORE INTO plan VALUES (?, ?, ?, ?, ?)", PLAN_SEED)
     conn.commit()

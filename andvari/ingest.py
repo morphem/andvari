@@ -81,13 +81,16 @@ def parse(source: str, data: dict) -> list[Row]:
     return rows
 
 
-def run_ccusage(source: str, since: str | None) -> dict:
+def run_ccusage(source: str, since: str | None, env: dict[str, str] | None = None) -> dict:
+    """Run ccusage for one source. `env` adds variables that point ccusage at other
+    log folders (CLAUDE_CONFIG_DIR, CODEX_HOME, OPENCODE_DATA_DIR)."""
     exe = shutil.which("ccusage") or os.path.expanduser("~/.local/bin/ccusage")
     # Online pricing: the cached (--offline) list lacks new models (gpt-6.2-*, 2026-11-21).
     cmd = [exe, source, "daily", "--json", "-z", TIMEZONE]
     if since:
         cmd += ["--since", since]
-    out = subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=600)
+    out = subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=600,
+                         env={**os.environ, **(env or {})})
     return json.loads(out.stdout)
 
 
@@ -151,11 +154,12 @@ def upsert(conn: sqlite3.Connection, rows: list[Row], today: dt.date,
     return stats
 
 
-def ingest(conn: sqlite3.Connection, since: str | None,
-           today: dt.date | None = None) -> dict[str, Stats]:
+def ingest(conn: sqlite3.Connection, since: str | None, today: dt.date | None = None,
+           machine_: str | None = None, person_: str | None = None,
+           env: dict[str, str] | None = None) -> dict[str, Stats]:
     today = today or dt.date.today()
     result = {}
     for source in SOURCES:  # in sequence: a full ccusage run can be slow
-        rows = parse(source, run_ccusage(source, since))
-        result[source] = upsert(conn, rows, today, machine(), person())
+        rows = parse(source, run_ccusage(source, since, env))
+        result[source] = upsert(conn, rows, today, machine_ or machine(), person_ or person())
     return result
