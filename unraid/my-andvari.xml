@@ -2,21 +2,21 @@
 <!--
   Unraid template for Andvari. Install path on the server:
     /boot/config/plugins/dockerMan/templates-user/my-andvari.xml
-  deploy/install-unraid.sh copies it, builds andvari:latest on the host and starts the
-  container with the command Unraid makes from this template (unraid/template-command.php).
+  `./deploy.sh --template` copies it; deploy.sh then runs Unraid's update_container, so
+  the Docker tab can edit and update the container.
   The ingest key is NOT here: it is a file in /mnt/user/appdata/andvari/secrets/.
   Lab log folders are mounted read-only, one folder each, never the whole home.
 -->
 <Container version="2">
   <Name>andvari</Name>
-  <Repository>andvari:latest</Repository>
-  <Registry/>
+  <Repository>ghcr.io/morphem/andvari:latest</Repository>
+  <Registry>https://github.com/morphem/andvari/pkgs/container/andvari</Registry>
   <Network>bridge</Network>
   <MyIP/>
   <Shell>sh</Shell>
   <Privileged>false</Privileged>
-  <Support/>
-  <Project/>
+  <Support>https://github.com/morphem/andvari/issues</Support>
+  <Project>https://github.com/morphem/andvari</Project>
   <Overview>Andvari: LLM usage ledger. Reads the Claude Code, Codex and OpenCode logs of a lab space (read-only) with ccusage every hour, stores daily tokens and cost in SQLite, and shows a dashboard. State: /data.</Overview>
   <Category>Tools: Productivity:</Category>
   <WebUI>http://[IP]:[PORT:4195]/</WebUI>

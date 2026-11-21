@@ -14,8 +14,8 @@ model. Start with `README.md` (how to run, decisions) and `docs/design.md` (desi
 
 - Stack: Python with uv, SQLite. CLI: stdlib only. Server: FastAPI + uvicorn
   (`andvari/server.py`), page `web/index.html`. Tests: `uv run pytest`.
-- Deployed on docker-host as container `andvari` (README "Deployed"). Deploy with
-  `./deploy/install-unraid.sh`; image built on the host (documented exception, no GHCR).
+- Deployed on docker-host as container `andvari` (README "Deployed"). Deploy with `./deploy.sh`
+  (CI → GHCR `ghcr.io/morphem/andvari:latest` → backup → `update_container andvari` → smoke).
 - Lab log folders are mounted read-only, one folder each. Never mount a whole home, never a
   writable lab path, never `lab-oskar` without the owner.
 - The page is behind Authelia with no bypass. `POST /api/ingest` stays LAN-only (app key).

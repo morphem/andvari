@@ -13,9 +13,9 @@ hourly ingest loop, a dashboard page, a JSON API and an ingest API for other app
 |---|---|
 | Page (Authelia 2FA, group `admins`, no LAN bypass) | https://andvari.example.com (needs `andvari` in SWAG `SUBDOMAINS` for its certificate: see open items) |
 | LAN (page, JSON API, ingest API; no login) | http://192.168.1.10:4195 |
-| Container | `andvari`, image `andvari:latest` built on the host, template `unraid/my-andvari.xml` |
+| Container | `andvari`, image `ghcr.io/morphem/andvari:latest`, template `unraid/my-andvari.xml` |
 | Data | `/mnt/user/appdata/andvari/andvari.sqlite`; ingest key `/mnt/user/appdata/andvari/secrets/ingest_key` (600, 99:100) |
-| Source copy for the build | `/mnt/user/appdata/andvari-src/` |
+| Backups | `/mnt/user/appdata/andvari/backups/` (made by `deploy.sh` before each update) |
 | SWAG vhost | `deploy/andvari.subdomain.conf` → `appdata/swag/nginx/proxy-confs/` |
 | Authelia rule | homelab `unraid/sso/authelia/configuration.yml` (`andvari.example.com`, two_factor, `group:admins`) |
 
@@ -30,13 +30,14 @@ Logs it reads, read-only, one bind mount each (never the whole home, never `lab-
 ccusage needs nothing else from `.codex` (checked: the same totals as a run on the full home).
 OpenCode's WAL database reads fine from a read-only mount (checked in the container).
 
-Deploy: `./deploy/install-unraid.sh` (tests, sync, `docker build` on the host, recreate from the
-template, health check). `--swag` also copies the vhost and reloads SWAG. **Documented
-exception to constitution §5:** the repo has no remote, so there is no CI and no GHCR image. The
-image is built on the host (as for frigg). `update_container` pulls first and stops when the image
-is in no registry, so the script runs the command Unraid itself makes from the template
-(`unraid/template-command.php`, the same `xmlToCommand`). The Docker tab can still edit the
-container; it shows no "update ready".
+Deploy: `./deploy.sh` (constitution §5): preflight → CI green → fast-forward `main` → GHCR
+publish (`ghcr.io/morphem/andvari:latest`, `.github/workflows/docker-publish.yml`) → online backup of
+the SQLite file to `appdata/andvari/backups/` (last 10 kept) → Unraid's `update_container andvari`
+→ smoke test (LAN health, Authelia 302 on the public name through SWAG, neighbour
+`demos.example.com`). `--template` copies `unraid/my-andvari.xml` to the server first, `--swag`
+copies the SWAG vhost and reloads SWAG. Repo: https://github.com/morphem/andvari (private). The
+GHCR package is public, like lab and brokkr, because Unraid pulls without credentials; the image
+holds code only (no usage data, no keys).
 
 Server (`andvari/server.py`):
 

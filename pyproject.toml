@@ -1,6 +1,6 @@
 [project]
 name = "andvari"
-version = "0.1.0"
+version = "0.2.0"
 description = "LLM usage ledger for the lab: daily tokens and cost per source and model."
 requires-python = ">=3.11"
 # The CLI (ingest, report) needs only the standard library; the server needs these.

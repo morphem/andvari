@@ -1,4 +1,5 @@
 # Andvari: single container, single process, state only under /data.
+# Image: ghcr.io/morphem/andvari:latest, built by CI from main.
 # ccusage is a static binary from the npm package, pinned to the version step 1 checked.
 FROM node:22-slim AS ccusage
 RUN npm install -g ccusage@20.0.51 \
@@ -6,6 +7,8 @@ RUN npm install -g ccusage@20.0.51 \
  && /ccusage --version
 
 FROM python:3.12-slim
+LABEL org.opencontainers.image.source="https://github.com/morphem/andvari"
+LABEL org.opencontainers.image.description="Andvari: LLM usage ledger (ccusage ingest, SQLite, dashboard)"
 ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     HOME=/tmp \
