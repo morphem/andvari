@@ -6,46 +6,44 @@
 <meta name="color-scheme" content="dark light">
 <meta name="robots" content="noindex, nofollow">
 <title>Andvari</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23030603'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2300ff41' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='3.5' fill='%2300ff41'/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&display=swap">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a0a14'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%237c5cff' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='3.5' fill='%2338e1c4'/%3E%3C/svg%3E">
 <style>
-  /* Matrix palette. Dark (phosphor green on near-black) is the default; the light variant
-     (green ink on paper) is a toggle, stored per browser. Every colour is a token here; the charts
-     read them too. Text pairs (fg, muted, accent on bg/card; on-accent on accent) keep WCAG AA
-     contrast: the harness measures them (case C4). */
+  /* Palette of the Huginn/Muninn family (huginn/docs/brand-book.md, xreal/brand-blinkneuron.md):
+     Void / Night / Panel / Edge, violet as the primary accent, teal second. Calm: no glow, no
+     motion. Owner, 2026-11-22: no amber, orange, yellow or plain blue anywhere. Dark is the
+     default; light (darkened accents on paper) is a toggle stored per browser. Every colour is a
+     token; the charts read the same tokens. Text pairs keep WCAG AA (harness case C4).
+     --accent is the violet for fills (charts, markers); --accent-ink is the violet for text;
+     --accent-btn carries --on-accent text (pressed buttons). */
   :root {
-    --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
-    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
   }
   :root, :root[data-theme="dark"] {
     color-scheme: dark;
-    --bg: #030603; --card: #091109; --fg: #d4ffd9; --muted: #6fae7a; --line: #173a1d; --cell: #0d170e;
-    --accent: #00ff41; --on-accent: #001a05; --accent-soft: #003b10; --accent-fill: rgb(0 255 65 / .12);
-    --good: #00ff41; --warn: #ffb000; --bar: #1f5a2a;
-    --glow: 0 0 6px rgb(0 255 65 / .55), 0 0 18px rgb(0 255 65 / .22);
-    --shadow: 0 6px 24px rgb(0 0 0 / .6);
-    --k-input: #00d9ff; --k-cw: #ffb000; --k-cr: #1f8a3a; --k-out: #00ff41;
-    /* Categorical: greens that stay apart, plus cyan and amber for the 5+ model case. */
-    --c1: #00ff41; --c2: #00d9ff; --c3: #ffb000; --c4: #a8ff9e; --c5: #00a83a; --c6: #d4ff3a; --c7: #4fd1a5; --c8: #6f8f74;
-    --tree-label: #001a05;
-    /* Heatmap ramp: black to phosphor. */
-    --heat-0: #0d170e; --heat-1: #003b00; --heat-2: #008f11; --heat-3: #00ff41;
-    --rain: #00ff41;
+    --bg: #0a0a14; --card: #11182b; --fg: #e8ecf1; --muted: #8b97a8; --line: #2a2a4a; --cell: #1a1a2e;
+    --accent: #7c5cff; --accent-ink: #a996ff; --accent-btn: #6b48f5; --on-accent: #ffffff;
+    --accent-soft: #251d52; --accent-fill: rgb(124 92 255 / .16);
+    --good: #38e1c4; --warn: #ff8fab; --bar: #3b3b66;
+    --shadow: 0 6px 24px rgb(0 0 0 / .5);
+    --k-input: #38e1c4; --k-cw: #ff8fab; --k-cr: #56607a; --k-out: #9b84ff;
+    /* Categorical: violet, teal, rose, lilac, sage, slate, orchid, deep teal. */
+    --c1: #7c5cff; --c2: #38e1c4; --c3: #ff8fab; --c4: #c9b6ff; --c5: #9ad6b0; --c6: #8b97a8; --c7: #e07ad0; --c8: #4f9a8a;
+    --tree-label: #0a0a14;
+    /* Heatmap ramp: Night to violet. */
+    --heat-0: #1a1a2e; --heat-1: #2e2560; --heat-2: #5a44c8; --heat-3: #a996ff;
   }
   :root[data-theme="light"] {
     color-scheme: light;
-    --bg: #f2f6ee; --card: #fbfdf9; --fg: #0a2410; --muted: #3b5e43; --line: #cfdcca; --cell: #e4ece0;
-    --accent: #006b1d; --on-accent: #ffffff; --accent-soft: #d6efd9; --accent-fill: rgb(0 107 29 / .12);
-    --good: #006b1d; --warn: #9a5b00; --bar: #a9c2a8;
-    --glow: none;
-    --shadow: 0 6px 24px rgb(10 36 16 / .18);
-    --k-input: #0077a8; --k-cw: #b06d00; --k-cr: #7aa882; --k-out: #00801f;
-    --c1: #00801f; --c2: #0077a8; --c3: #b06d00; --c4: #3fae5a; --c5: #004d12; --c6: #6b8a00; --c7: #13836a; --c8: #6a7f6c;
+    --bg: #f6f5fb; --card: #ffffff; --fg: #141428; --muted: #545d70; --line: #dddbe9; --cell: #ebe9f4;
+    --accent: #6b48f5; --accent-ink: #5a36e6; --accent-btn: #6b48f5; --on-accent: #ffffff;
+    --accent-soft: #e6e0fd; --accent-fill: rgb(107 72 245 / .12);
+    --good: #12b394; --warn: #c2335f; --bar: #c9c4e0;
+    --shadow: 0 6px 24px rgb(20 20 40 / .14);
+    --k-input: #12b394; --k-cw: #d6456f; --k-cr: #a3abbb; --k-out: #6b48f5;
+    --c1: #6b48f5; --c2: #12b394; --c3: #d6456f; --c4: #9d85e8; --c5: #4f9a6a; --c6: #6b7689; --c7: #b0459e; --c8: #2f7a6c;
     --tree-label: #ffffff;
-    --heat-0: #e4ece0; --heat-1: #a8d8ad; --heat-2: #3a9e50; --heat-3: #00561a;
-    --rain: #006b1d;
+    --heat-0: #ebe9f4; --heat-1: #c7bcf5; --heat-2: #8f72f2; --heat-3: #4a2bc9;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--fg);
@@ -53,26 +51,28 @@
   main { max-width: 1100px; margin: 0 auto; padding: 12px 16px 40px; }
   header { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;
            padding: 6px 0 12px; }
-  h1, h2, .slide h3, .kicker, .story-nav .count { font-family: var(--mono); }
-  h1 { margin: 0; font-size: 1.3rem; letter-spacing: .04em; }
-  h1 span { color: var(--accent); text-shadow: var(--glow); }
-  h2 { font-size: .95rem; margin: 0; font-weight: 600; }
+  /* Ecosystem type: system display face, tight tracking; the mono voice for data and eyebrows. */
+  h1, h2, .slide h3 { letter-spacing: -0.02em; }
+  .kicker, .story-nav .count { font-family: var(--mono); }
+  h1 { margin: 0; font-size: 1.35rem; font-weight: 700; }
+  h1 span { color: var(--accent-ink); }
+  h2 { font-size: 1rem; margin: 0; font-weight: 650; }
   button { font: inherit; touch-action: manipulation; }
   button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--card); }
   .seg button { border: 0; background: none; color: var(--fg); padding: 7px 10px; font-size: .9rem; cursor: pointer; min-height: 36px; }
-  .seg button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+  .seg button[aria-pressed="true"] { background: var(--accent-btn); color: var(--on-accent); font-weight: 600; }
   .seg.small button { padding: 4px 9px; font-size: .8rem; min-height: 30px; }
   .icon-btn, .btn { border: 1px solid var(--line); background: var(--card); color: var(--fg); border-radius: 9px;
               min-width: 36px; min-height: 36px; cursor: pointer; font-size: .92rem; padding: 0 10px; }
-  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+  .btn.primary { background: var(--accent-btn); border-color: var(--accent-btn); color: var(--on-accent); font-weight: 600; }
   .btn:disabled { opacity: .4; cursor: default; }
   .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; scroll-margin-top: 12px; min-width: 0; }
   .card-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 8px; }
   .kpi .label { color: var(--muted); font-size: .8rem; display: flex; align-items: center; gap: 6px; }
-  .kpi .value { font: 600 1.25rem/1.3 var(--mono); font-variant-numeric: tabular-nums; color: var(--accent); text-shadow: var(--glow); }
+  .kpi .value { font: 600 1.25rem/1.3 var(--mono); font-variant-numeric: tabular-nums; color: var(--fg); }
   .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
   .grid { display: grid; grid-template-columns: 1fr; gap: 12px; margin-bottom: 12px; }
   @media (min-width: 860px) { .grid { grid-template-columns: 1fr 1fr; } .wide { grid-column: 1 / -1; } }
@@ -96,11 +96,10 @@
   .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
   /* --- intro story --- */
-  #intro { margin-bottom: 16px; scroll-margin-top: 12px; position: relative; isolation: isolate; }
-  #intro > :not(canvas) { position: relative; z-index: 1; }
-  /* "Digital rain" behind the intro: dark theme only, off for reduced motion, off when not seen. */
-  #rain { position: absolute; inset: -6px; width: calc(100% + 12px); height: calc(100% + 12px); z-index: 0;
-          pointer-events: none; opacity: .32; border-radius: 18px; }
+  #intro { margin-bottom: 16px; scroll-margin-top: 12px; }
+  #replay { position: fixed; z-index: 5; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom));
+            min-height: 44px; border-radius: 999px; padding: 0 16px; box-shadow: var(--shadow); }
+  #replay[hidden] { display: none; }
   #intro[hidden] { display: none; }
   .story-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
   .markers { display: flex; gap: 4px; flex: 1; }
@@ -113,15 +112,15 @@
   .track::-webkit-scrollbar { display: none; }
   @media (prefers-reduced-motion: no-preference) { .track { scroll-behavior: smooth; } }
   .slide { flex: 0 0 100%; scroll-snap-align: center; scroll-snap-stop: always; padding: 0 1px; }
-  .slide-in { background: color-mix(in srgb, var(--card) 90%, transparent); border: 1px solid var(--line); border-radius: 16px; padding: 18px 18px 16px; height: 100%;
+  .slide-in { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px 18px 16px; height: 100%;
               display: grid; gap: 14px; align-content: start; }
   @media (min-width: 760px) { .slide-in { grid-template-columns: 1.25fr 1fr; align-items: center; padding: 24px 28px; min-height: 250px; } }
-  .kicker { color: var(--accent); font-size: .78rem; font-weight: 650; text-transform: uppercase; letter-spacing: .06em; margin: 0 0 6px; }
+  .kicker { color: var(--accent-ink); font-size: .78rem; font-weight: 650; text-transform: uppercase; letter-spacing: .06em; margin: 0 0 6px; }
   .slide h3 { font-size: 1.32rem; line-height: 1.25; margin: 0 0 10px; text-wrap: balance; }
   @media (min-width: 760px) { .slide h3 { font-size: 1.6rem; } }
   .slide p.detail { color: var(--muted); margin: 0 0 14px; font-size: .92rem; text-wrap: pretty; }
   .fig { background: var(--bg); border-radius: 12px; padding: 12px 14px; }
-  .fig .big { font: 700 2rem/1.1 var(--mono); font-variant-numeric: tabular-nums; color: var(--accent); margin-bottom: 8px; text-shadow: var(--glow); }
+  .fig .big { font: 700 2rem/1.1 var(--mono); font-variant-numeric: tabular-nums; color: var(--accent-ink); margin-bottom: 8px; }
   .fig svg { display: block; width: 100%; height: 64px; }
   .fig .axis { display: flex; justify-content: space-between; color: var(--muted); font-size: .72rem; margin-top: 2px; }
   .hbar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin-top: 8px; font-size: .82rem; }
@@ -155,13 +154,15 @@
       <div class="seg" id="split" role="group" aria-label="Podział">
         <button data-v="provider" aria-pressed="true">Dostawca</button><button data-v="model">Model</button><button data-v="source">Źródło</button><button data-v="machine">Maszyna</button>
       </div>
-      <button class="btn" id="replay" hidden title="Pokaż przegląd jeszcze raz">▶ Przegląd</button>
       <button class="icon-btn" id="theme" title="Motyw" aria-label="Przełącz motyw">◐</button>
     </div>
   </header>
 
+  <!-- Floating, so showing it never moves the page (in the header row it added a line on a phone,
+       pushed the cards back on screen and hid itself again: harness case I6 under --slow). -->
+  <button class="btn primary" id="replay" hidden title="Wróć do pierwszej ciekawostki">▶ Przegląd</button>
+
   <section id="intro" hidden aria-roledescription="karuzela" aria-label="Co warto zauważyć">
-    <canvas id="rain" aria-hidden="true"></canvas>
     <div class="story-top">
       <nav class="markers" id="markers" aria-label="Wybierz ciekawostkę"></nav>
       <button class="btn" id="skip">Pomiń</button>
@@ -602,10 +603,9 @@ document.getElementById("filter-clear").addEventListener("click", () => { state.
 document.documentElement.dataset.theme = load("andvari.theme") === "light" ? "light" : "dark";
 document.getElementById("theme").addEventListener("click", () => {
   const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-  document.documentElement.dataset.theme = next; store("andvari.theme", next); renderAll(); rainSync();
+  document.documentElement.dataset.theme = next; store("andvari.theme", next); renderAll();
 });
 document.addEventListener("visibilitychange", () => {
-  rainSync();
   if (!document.hidden) Promise.all([refresh(), refreshAll()]).then(loadStatus).catch(showError);
 });
 
@@ -699,9 +699,9 @@ if ("onscrollend" in window) track.addEventListener("scrollend", onSettle);
 prevBtn.addEventListener("click", () => goTo((story.pending ?? currentSlide()) - 1));
 nextBtn.addEventListener("click", () => {
   const i = story.pending ?? currentSlide();
-  if (i >= story.items.length - 1) closeIntro(); else goTo(i + 1);
+  if (i >= story.items.length - 1) toStats(); else goTo(i + 1);
 });
-document.getElementById("skip").addEventListener("click", closeIntro);
+document.getElementById("skip").addEventListener("click", toStats);
 document.addEventListener("keydown", (e) => {
   if (intro.hidden || e.altKey || e.ctrlKey || e.metaKey) return;
   if (e.target.closest("input, textarea, select")) return;
@@ -711,29 +711,32 @@ document.addEventListener("keydown", (e) => {
   // From the card the story is moving to, not from the button state: that updates only when the
   // scroll settles, and a quick Right-Left was lost (harness case I2).
   else if (e.key === "ArrowLeft") { e.preventDefault(); goTo((story.pending ?? currentSlide()) - 1); }
-  else if (e.key === "Escape") closeIntro();
+  else if (e.key === "Escape") toStats();
 });
 
+// The overview opens on every load (owner, 2026-11-22): cards at the top, card 1, the stats
+// below. "Pomiń" and the last card only scroll to the stats; nothing is remembered.
 function openIntro() {
   if (!story.items.length) return;
   intro.hidden = false;
-  document.getElementById("replay").hidden = true;
-  // "instant", not "auto": "auto" takes the CSS smooth scroll, and the page scroll that follows a
-  // replay cut it short, so the story reopened halfway back (harness case I2).
+  // "instant", not "auto": "auto" takes the CSS smooth scroll, and a page scroll right after it
+  // cut it short, so the story reopened halfway back (harness case I2).
   track.scrollTo({ left: 0, behavior: "instant" });
   story.pending = null; story.settled = 0; syncStory(0);
-  rainSync();
-  if (story.today) store("andvari.introSeen", story.today);
 }
-function closeIntro() {
-  intro.hidden = true;
-  rainSync();
-  document.getElementById("replay").hidden = !story.items.length;
+function toStats() {
   document.getElementById("card-calendar").scrollIntoView({ behavior: scrollMode(), block: "start" });
 }
-document.getElementById("replay").addEventListener("click", () => {
+// "▶ Przegląd" = back to card 1. Shown only while the cards are scrolled off screen.
+const replayBtn = document.getElementById("replay");
+new IntersectionObserver((es) => {
+  replayBtn.hidden = !story.items.length || es[es.length - 1].isIntersecting;
+}).observe(intro);
+replayBtn.addEventListener("click", () => {
   openIntro(); intro.scrollIntoView({ behavior: scrollMode(), block: "start" }); track.focus({ preventScroll: true });
 });
+// A reload starts at the top, on the cards, not where the last visit stopped.
+if ("scrollRestoration" in history) history.scrollRestoration = "manual";
 
 // "Show me": apply the insight's focus to the charts, then point at one chart.
 const CARD = { calendar: "card-calendar", cost: "card-cost", kinds: "card-kinds", tokens: "card-kinds",
@@ -785,57 +788,9 @@ async function loadInsights() {
     story.today = data.today;
     if (!data.insights.length) return;
     buildStory(data.insights);
-    if (load("andvari.introSeen") === data.today) document.getElementById("replay").hidden = false;
-    else openIntro();
+    openIntro();
   } catch (e) {}
 }
-
-// --- digital rain behind the intro ---------------------------------------------------
-// Runs only while it can be seen: intro open and on screen, tab visible, dark theme, and no
-// reduced-motion preference. About 12 frames a second. Otherwise no frame is scheduled at all.
-const rain = { running: false, raf: 0, last: 0, drops: [], onScreen: true, cell: 16 };
-const rainCanvas = document.getElementById("rain");
-const RAIN_CHARS = "ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉ0123456789ｦｧｨｩｪ";
-function rainWanted() {
-  return !intro.hidden && !document.hidden && rain.onScreen && !reduceMotion()
-    && document.documentElement.dataset.theme === "dark";
-}
-function rainSize() {
-  const dpr = Math.min(2, devicePixelRatio || 1), w = rainCanvas.clientWidth, h = rainCanvas.clientHeight;
-  rainCanvas.width = Math.round(w * dpr); rainCanvas.height = Math.round(h * dpr);
-  rainCanvas.getContext("2d").setTransform(dpr, 0, 0, dpr, 0, 0);
-  const cols = Math.ceil(w / rain.cell);
-  rain.drops = Array.from({ length: cols }, (_, i) => rain.drops[i] ?? Math.random() * -h / rain.cell);
-}
-function rainFrame(t) {
-  rain.raf = requestAnimationFrame(rainFrame);
-  if (t - rain.last < 80) return;
-  rain.last = t;
-  const g = rainCanvas.getContext("2d"), w = rainCanvas.clientWidth, h = rainCanvas.clientHeight;
-  g.globalCompositeOperation = "destination-out";
-  g.fillStyle = "rgba(0,0,0,.14)"; g.fillRect(0, 0, w, h);  // fade the trails, keep transparency
-  g.globalCompositeOperation = "source-over";
-  g.fillStyle = css("--rain"); g.font = `${rain.cell - 2}px ${css("--mono")}`;
-  rain.drops.forEach((y, i) => {
-    g.fillText(RAIN_CHARS[(Math.random() * RAIN_CHARS.length) | 0], i * rain.cell, y * rain.cell);
-    rain.drops[i] = y * rain.cell > h && Math.random() > 0.96 ? 0 : y + 1;
-  });
-}
-function rainSync() {
-  const want = rainWanted();
-  if (want && !rain.running) { rain.running = true; rainSize(); rain.raf = requestAnimationFrame(rainFrame); }
-  else if (!want && rain.running) {
-    rain.running = false; cancelAnimationFrame(rain.raf);
-    rainCanvas.getContext("2d").clearRect(0, 0, rainCanvas.width, rainCanvas.height);
-  }
-}
-new IntersectionObserver((es) => { rain.onScreen = es[es.length - 1].isIntersecting; rainSync(); }).observe(intro);
-new ResizeObserver(() => { if (rain.running) rainSize(); }).observe(intro);
-matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", rainSync);
-
-// ECharts measures text when it draws. A chart drawn before the web font arrived keeps the
-// fallback's widths (legend labels overlapped), so draw once more when the fonts are ready.
-document.fonts?.ready.then(() => { if (state.data && state.all) renderAll(); });
 
 if (!window.echarts) showError(new Error("Nie udało się wczytać ECharts (cdn.jsdelivr.net)."));
 loadInsights();

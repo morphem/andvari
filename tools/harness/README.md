@@ -56,7 +56,7 @@ A case runs on both unless it names `devices: ['phone']`. A run is `<id>@<device
 | The FastAPI app, every route, SQLite, the schema, the queries, the insight rules, the page as served | The data: `server/fixture.py` (synthetic, deterministic, relative to today) |
 | The write path the data goes through (`ingest.upsert`, provider and billing mappings, frozen prices) | ccusage and the hourly loop: off (`ANDVARI_LOOP=0`, no spaces) |
 | ECharts 6.1.0 (the exact version the page names) | jsDelivr: served from `node_modules/echarts` |
-| JetBrains Mono | Google Fonts: served from `.cache/fonts` (filled on the first run with network; offline, an empty stylesheet and the fallback font) |
+| The page's fonts (system stacks since 0.6.0; no web font) | Google Fonts, should a page use them again: served from `.cache/fonts` (offline, an empty stylesheet) |
 
 Everything else the page reaches for is refused, and that fails the case.
 
@@ -92,7 +92,7 @@ export default {
 (real touch events), `api(path)` (the truth to compare the screen to), `shot(name)`, `page`
 (Playwright), `device`, `fx` (what the dataset holds). Page probes in `window.__h`: `ready`,
 `points(chartId)` (non-zero data points per series), `inView`, `hscroll`, `pressed`, `current`,
-`shown`. Page globals (`state`, `story`, `E`, `rain`, `fmtUsd`, ...) are readable in `eval`.
+`shown`. Page globals (`state`, `story`, `E`, `fmtUsd`, ...) are readable in `eval`.
 
 Rules: compare the screen with the API, not with a number written in the case; wait for a
 condition, never for time; to test a race, hold an answer with `page.route` and release it.

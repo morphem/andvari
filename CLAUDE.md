@@ -32,4 +32,5 @@ model. Start with `README.md` (how to run, decisions) and `docs/design.md` (desi
 - Page changes: run the browser harness (`tools/harness/`, `node harness.mjs`; in the lab first
   `source ~/tools/chromium-deps/env.sh`), also with `--slow 4 --latency 1500`. A new path on the
   page gets a row in `docs/frontend-test-cases.md` and a case in `tools/harness/cases/`. Colours
-  are tokens in `web/index.html` `:root`; keep text pairs at WCAG AA (case C4 measures them).
+  are tokens in `web/index.html` `:root` (Huginn/Muninn family; no amber, orange, yellow or plain
+  blue); keep text pairs at WCAG AA (case C4 measures both).

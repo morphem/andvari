@@ -8,10 +8,10 @@ them: the real page in Chromium against the real FastAPI app on a synthetic ledg
 - **Run:** `node tools/harness/harness.mjs [ids | tag:… | --failed]` (see the harness README).
 - **Devices:** each case runs on the **phone** profile (Playwright's `Pixel 7` descriptor:
   412×839, DPR 2.625, touch, Android Chrome user agent) and on the **desktop** profile (1280×900),
-  unless its row says otherwise.
+  unless its row says otherwise (I3 runs on the phone only).
 - **Every case also fails when:** the page throws or logs a console error, a request to the app
-  answers ≥ 400, or the page reaches for anything outside the box (only the app, ECharts 6.1.0
-  and Google Fonts are served, both from local copies).
+  answers ≥ 400, or the page reaches for anything outside the box (only the app and ECharts 6.1.0
+  are served; ECharts from a local copy).
 - **Wait for conditions, not for time.** Every case passes under `--slow 4 --latency 1500`
   (CPU 4× slower, every `/api/` answer 1.5 s late). A case that needs a fixed pause is wrong.
 - **Extend:** describe the path here first, then add `tools/harness/cases/<id>-<slug>.mjs`.
@@ -28,13 +28,12 @@ a model quiet for 20 days (`gemini-3-pro`, the filter insight), unpriced rows
 
 | ID | Path | Expected |
 |----|------|----------|
-| **I1** | Open the page, first visit today | The intro is open with one slide per `/api/insights` item, in the API's order (score, highest first); one marker per slide; counter `1 / n`, kicker `Ciekawostka 1 z n`; no replay button. |
-| **I2** | `Dalej →` / `←` through every card; the last card; replay; arrow keys (desktop) | Each press moves one card; the marker, the counter and the back button follow. The last card says `Do wykresów ↓` and closes the intro; `▶ Przegląd` reopens it **at card 1**. On desktop ArrowRight / ArrowLeft move (also in quick succession) and Escape closes. |
+| **I1** | Open the page | The overview cards are open at the top of the page (scroll 0) with one slide per `/api/insights` item, in the API's order (score, highest first); one marker per slide; counter `1 / n`, kicker `Ciekawostka 1 z n`; the stats (the heatmap first) start below the cards; no replay button while the cards are on screen. |
+| **I2** | `Dalej →` / `←` through every card; the last card; replay; arrow keys (desktop) | Each press moves one card; the marker, the counter and the back button follow. The last card says `Do wykresów ↓` and scrolls to the stats (the cards stay); `▶ Przegląd` then goes back **to card 1**. On desktop ArrowRight / ArrowLeft move (also in quick succession) and Escape scrolls to the stats. |
 | **I3** | Swipe the track with a finger (phone only) | A left swipe shows the next card (one card per swipe), a right swipe goes back; marker, counter and the `done` markers follow. |
 | **I4** | Tap a progress marker | It jumps to that card; exactly the markers before it are `done`; one is current. Marker 1 returns to the start and disables `←`. |
 | **I5** | `Pokaż mi` on every insight in turn | The period, grain and split buttons show the insight's focus; the drawn data is the API's for that period; the target chart is on screen and holds data; a filter insight shows the chip with its value and draws only its rows; no filter is left over from the previous insight; a calendar insight points the tooltip at its day; the chip `✕` clears the filter. |
-| **I6** | `Pomiń`, reload, `▶ Przegląd` | `Pomiń` closes the intro and moves to the charts; `localStorage["andvari.introSeen"]` = today; after a reload the intro stays closed and the replay button shows; the replay opens it at card 1, on screen. |
-| **I7** | Seen on another day (phone only) | The intro opens again. |
+| **I6** | `Pomiń`, reload, `Pomiń`, `▶ Przegląd` (with an old 0.5 `andvari.introSeen` = today in storage) | The cards are shown on **every** load, also after a reload: open, at the top, card 1. `Pomiń` only scrolls to the stats and does not hide the cards; with the cards off screen `▶ Przegląd` shows and goes back to card 1. Nothing about the overview is remembered. |
 
 ## Charts
 
@@ -43,19 +42,18 @@ a model quiet for 20 days (`gemini-3-pro`, the filter insight), unpriced rows
 | **C1** | Load, skip the intro | All six ECharts instances (calendar, cost, token kinds, Sankey, treemap, plans) hold non-zero series data on a real canvas; five KPIs; the cache-read and value KPIs and the table total equal the API totals; one table row per provider. |
 | **C2** | Period `30 dni`, `Wszystko`, `7 dni`; `Tygodnie` on all | Each period loads the API's period (start day); one axis bucket per day; the value KPI equals the API total; the choice is remembered. `Wszystko` starts on the ledger's first day; weeks give one bucket per Monday. |
 | **C3** | Token kinds `Log`, back to `Liniowa` | Log: a log axis and four separate lines, each with data. Linear: one stack. |
-| **C4** | Theme toggle; reload | Dark by default (near-black background), light after the toggle (paper background), remembered after a reload. In both themes every text token pair has contrast ≥ 4.5 (WCAG AA): fg, muted and accent on bg and card, on-accent on accent. Every chart is redrawn with data. |
+| **C4** | Theme toggle; reload | Dark by default (Void background), light after the toggle (paper background), remembered after a reload. In both themes every text token pair has contrast ≥ 4.5 (WCAG AA): fg, muted, accent-ink and warn on bg/card, on-accent on accent-btn. No colour token (categorical, token kinds, accents, heatmap, bars) is amber, orange, yellow or plain blue (hue 15–70° or 195–240° at saturation > 0.3). Every chart is redrawn with data. |
 | **C5** | Intro, charts, each split on 30 days and all, the light theme | No horizontal page scroll anywhere (`scrollWidth ≤ clientWidth`). |
 | **C6** | The empty dataset | No insights: no intro and no replay button; the token KPIs show 0; all six charts exist; no error message; the periods and the theme still work. |
 | **C7** | Click every segmented control button in turn | Each button becomes pressed; a period button loads its data; after every click every chart still holds data. |
 | **C8** | `30 dni` with its answer held, then `Wszystko`; then the held answer arrives | The page ends on `Wszystko` with all history: a late answer for an older choice is dropped. |
 | **C9** | `Pokaż mi` (treemap insight) while the usage answers are held | No error; when the data arrives the treemap is drawn. |
 
-## Theme decoration
+## Calm page
 
 | ID | Path | Expected |
 |----|------|----------|
-| **R1** | Open the intro (dark); hide the tab; show it; `Pomiń`; light theme + replay; dark again | The digital rain runs only while the intro is open, on screen, in a visible tab and in the dark theme; otherwise no animation frame is scheduled. |
-| **R2** | `prefers-reduced-motion: reduce` | The rain never starts; the cards still move. |
+| **R1** | Open the page | Every canvas belongs to a chart (no decoration canvas, no digital rain); no text glow; once the charts have drawn, the page asks for no animation frame for a whole second. |
 
 ## Findings
 
@@ -72,3 +70,11 @@ What the harness found on its first runs (2026-11-22), all fixed in v0.5.0:
 - **C4:** the old light theme's accent text had contrast 3.6 (below AA).
 - **Screenshots:** ECharts measured legend text before the web font loaded, so the legend labels
   overlapped; the charts redraw once `document.fonts` is ready.
+
+0.6.0 (2026-11-22, owner: "too loud", "the overview never starts on its own"): the Matrix look
+and its digital rain are gone (R1/R2 replaced by the calm-page case R1); the "seen today" flag is
+gone (I6/I7 replaced by "cards on every load", I6). The I2 replay fix stays: `▶ Przegląd` is now
+"back to card 1" while the cards are off screen. Under `--slow 4 --latency 1500` the new I6
+found that the replay button in the header row added a line on the phone when it appeared,
+which pushed the cards back on screen and hid the button again (an unstable target). It now
+floats at the bottom right and never moves the page.

@@ -147,12 +147,17 @@ python3 -c "import sqlite3, os; c = sqlite3.connect(os.path.expanduser(
   FastAPI + uvicorn; pytest for tests. The page uses Apache ECharts 6.1.0 from jsDelivr (no build): a calendar heatmap of all
   history, cost bars and token-kind areas with zoom, a Sankey (machine → source → model), a
   treemap (provider → model) and plan value vs fee. Dark theme by default.
-- **Look (owner, 2026-11-22): Matrix.** Near-black background, phosphor greens as the main
-  palette with cyan and amber as accents (so 5+ models stay apart), JetBrains Mono (Google Fonts)
-  for headings and numbers, a soft glow on key numbers, a black→green heatmap. Light theme: green
-  ink on paper. Every colour is a CSS token (`web/index.html`, `:root`); the charts read the same
-  tokens. A faint "digital rain" runs behind the open intro, in the dark theme only, never under
-  `prefers-reduced-motion`, and stops when the intro is closed, off screen or the tab is hidden.
+- **Look (owner, 2026-11-22, v0.6.0): the Huginn/Muninn family, calm.** Void/Night/Panel/Edge
+  backgrounds (`#0a0a14`, `#1a1a2e`, `#11182b`, `#2a2a4a`), violet `#7c5cff` as the primary accent,
+  teal `#38e1c4` second; categorical series violet, teal, rose, lilac, sage, slate, orchid, deep
+  teal; heatmap Night → violet. **No amber, orange, yellow or plain blue** (owner; harness case C4
+  checks every colour token). No glow, no animation; system fonts, a system mono for numbers.
+  Light theme: the darkened accents (`#6b48f5`, `#12b394`) on paper. Every colour is a CSS token
+  (`web/index.html`, `:root`); the charts read the same tokens. (v0.5.0's green Matrix look was
+  "too loud".)
+- **Overview on every load (owner, 2026-11-22).** The insight cards are at the top, at card 1, on
+  every load; the stats start below with the heatmap. `Pomiń` and the last card only scroll to the
+  stats; `▶ Przegląd` (shown while the cards are off screen) goes back to card 1. No "seen" flag.
 - **Browser harness (owner, 2026-11-22: "the Huginn way").** `tools/harness/`: Playwright, the
   real app on a synthetic ledger (never the real database), phone (Pixel 7) and desktop profiles,
   `--slow`/`--latency` for a slow phone. Cases: `docs/frontend-test-cases.md`. CI runs the smoke

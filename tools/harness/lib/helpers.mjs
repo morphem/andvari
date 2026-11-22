@@ -49,7 +49,7 @@ export function probes() {
 
 export function helpers({ page, ctx, base, fx, device, stretch }) {
   const h = {
-    page, base, fx, device,
+    page, base, fx, device, stretch,
     check: (ok, desc, val) => ctx.asserts.push({ desc, ok: !!ok, val: ok ? undefined : val }),
     eval: (fn, arg) => page.evaluate(fn, arg),
     async waitFor(fn, arg, desc, ms = 15000) {
