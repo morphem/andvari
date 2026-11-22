@@ -89,7 +89,7 @@ def test_record_day(conn):
     assert i["detail"] == ("Cały ten dzień to Claude Opus 5.5 (Claude Code). To ×3,7 średniego "
                            "dnia z użyciem (27 USD, 8 dni).")
     assert i["focus"] == {"period": "all", "grain": "day", "split": "model",
-                          "chart": "cost", "day": "2026-10-20"}
+                          "chart": "calendar", "day": "2026-10-20"}
     spark = i["figure"]["spark"]
     assert spark["series"][spark["mark"]] == 100 * USD
 

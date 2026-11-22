@@ -238,7 +238,7 @@ def record_day(rows, today: dt.date):
     score = 75 if age <= 7 else 55 if age <= 30 else 45
     return _insight("record_day", score, headline, detail, figure,
                     {"period": "30" if age <= 29 else "all", "grain": "day",
-                     "split": "model", "chart": "cost", "day": day})
+                     "split": "model", "chart": "calendar", "day": day})
 
 
 def month_record(rows, today: dt.date):
@@ -258,7 +258,7 @@ def month_record(rows, today: dt.date):
               f"miesiącu: {usd(avg)}.")
     figure = {"value": usd(cost), "spark": _spark(daily, today.replace(day=1), today, day)}
     return _insight("month_record", 40, headline, detail, figure,
-                    {"period": "30", "grain": "day", "split": "model", "chart": "cost",
+                    {"period": "30", "grain": "day", "split": "model", "chart": "calendar",
                      "day": day})
 
 
@@ -280,7 +280,8 @@ def model_share(rows, today: dt.date):
         *[(model_name(m), c, f"{usd(c)} · {pct(c / total)}", i == 0)
           for i, (m, c) in enumerate(ranked[:3])])}
     return _insight("model_share", 35 + share * 30, headline, detail, figure,
-                    {"period": "30", "grain": "day", "split": "model", "chart": "cost"})
+                    {"period": "30", "grain": "day", "split": "model", "chart": "treemap",
+                     "name": top})
 
 
 def _input_price(rows) -> dict[str, float]:
@@ -400,7 +401,7 @@ def new_source(rows, today: dt.date):
     daily = _sum_by(since, lambda r: r["day"])
     figure = {"value": usd(c_all), "spark": _spark(daily, dt.date.fromisoformat(first), today, None)}
     return _insight("new_source", 60, headline, detail, figure,
-                    {"period": "7", "grain": "day", "split": "model", "chart": "cost",
+                    {"period": "7", "grain": "day", "split": "model", "chart": "sankey",
                      "filter": {"source": s}})
 
 
@@ -433,7 +434,8 @@ def new_models(rows, today: dt.date):
     week_total = sum(map(_cost, week))
     weight = sum(cost.values()) / week_total if week_total else 0
     return _insight("new_models", 45 + min(10, 2 * n) + min(20, weight * 40), headline, detail, figure,
-                    {"period": "7", "grain": "day", "split": "model", "chart": "cost"})
+                    {"period": "7", "grain": "day", "split": "model", "chart": "cost",
+                     "name": top})
 
 
 def stopped_model(rows, today: dt.date):
@@ -461,7 +463,8 @@ def stopped_model(rows, today: dt.date):
     figure = {"value": f"{idle} dni", "spark": _spark(daily, start, today, last)}
     return _insight("stopped_model", 30, headline, detail, figure,
                     {"period": "30" if idle <= 25 else "all", "grain": "day",
-                     "split": "model", "chart": "cost", "day": last})
+                     "split": "model", "chart": "calendar", "day": last,
+                     "filter": {"model": m}})
 
 
 def machine_split(rows, today: dt.date):
@@ -504,7 +507,8 @@ def machine_split(rows, today: dt.date):
         "labels": [MONTHS_SHORT[int(mo[5:]) - 1] for mo in months],
         "mark": len(months) - 1, "unit": "%"}}
     return _insight("machines", score, headline, detail, figure,
-                    {"period": "all", "grain": "week", "split": "machine", "chart": "tokens"})
+                    {"period": "30", "grain": "day", "split": "machine", "chart": "sankey",
+                     "metric": "tokens"})
 
 
 def insights(conn: sqlite3.Connection, today: dt.date, limit: int = MAX_INSIGHTS) -> list[dict]:

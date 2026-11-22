@@ -143,6 +143,8 @@ python3 -c "import sqlite3, os; c = sqlite3.connect(os.path.expanduser(
   value at API list price of subscription rows per provider with the fee pro-rated to the
   period (fee × 12 / 365 per day).
 - **Stack:** Python (uv), SQLite; the CLI uses the standard library only, the server adds
-  FastAPI + uvicorn; pytest for tests. The page uses Chart.js 4.4.1 from jsDelivr (no build).
+  FastAPI + uvicorn; pytest for tests. The page uses Apache ECharts 6.1.0 from jsDelivr (no build): a calendar heatmap of all
+  history, cost bars and token-kind areas with zoom, a Sankey (machine → source → model), a
+  treemap (provider → model) and plan value vs fee. Dark theme by default.
 
 Design and next steps: [`docs/design.md`](docs/design.md).

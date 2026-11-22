@@ -1,29 +1,25 @@
 <!doctype html>
-<html lang="pl">
+<html lang="pl" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="dark light">
 <meta name="robots" content="noindex, nofollow">
 <title>Andvari</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='%23d4a72c'/%3E%3Ccircle cx='16' cy='16' r='7' fill='none' stroke='%23fff' stroke-width='3'/%3E%3C/svg%3E">
 <style>
-  :root {
-    --bg: #f6f5f1; --card: #ffffff; --fg: #1d1c19; --muted: #6b675e; --line: #e4e1d8;
-    --accent: #a8781a; --accent-soft: #f3e7c8; --good: #2f7d4f; --warn: #b4532a; --bar: #c9c4b6;
-    --k-input: #3b6fd8; --k-cw: #d48a1f; --k-cr: #8a8fa3; --k-out: #2f9e6e;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) {
-      --bg: #121210; --card: #1c1b18; --fg: #ece9e1; --muted: #9a958a; --line: #2e2c27;
-      --accent: #e0b44a; --accent-soft: #3a311b; --good: #5cc28a; --warn: #e5825a; --bar: #4a473f;
-      --k-input: #6c9bf5; --k-cw: #f0ad4e; --k-cr: #8d93a8; --k-out: #4fc795;
-    }
-  }
-  :root[data-theme="dark"] {
-    --bg: #121210; --card: #1c1b18; --fg: #ece9e1; --muted: #9a958a; --line: #2e2c27;
+  /* Dark is the default; the light variant is a toggle (stored per browser). */
+  :root, :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0f0f0d; --card: #1a1916; --fg: #ece9e1; --muted: #9a958a; --line: #2e2c27; --cell: #24221e;
     --accent: #e0b44a; --accent-soft: #3a311b; --good: #5cc28a; --warn: #e5825a; --bar: #4a473f;
     --k-input: #6c9bf5; --k-cw: #f0ad4e; --k-cr: #8d93a8; --k-out: #4fc795;
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --bg: #f6f5f1; --card: #ffffff; --fg: #1d1c19; --muted: #6b675e; --line: #e4e1d8; --cell: #eeebe3;
+    --accent: #a8781a; --accent-soft: #f3e7c8; --good: #2f7d4f; --warn: #b4532a; --bar: #c9c4b6;
+    --k-input: #3b6fd8; --k-cw: #d48a1f; --k-cr: #8a8fa3; --k-out: #2f9e6e;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--fg);
@@ -33,30 +29,29 @@
            padding: 6px 0 12px; }
   h1 { margin: 0; font-size: 1.35rem; letter-spacing: .02em; }
   h1 span { color: var(--accent); }
-  h2 { font-size: 1rem; margin: 0 0 8px; }
+  h2 { font-size: 1rem; margin: 0; }
   button { font: inherit; touch-action: manipulation; }
   button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--card); }
   .seg button { border: 0; background: none; color: var(--fg); padding: 7px 10px; font-size: .9rem; cursor: pointer; min-height: 36px; }
-  .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: #111; }
+  .seg.small button { padding: 4px 9px; font-size: .8rem; min-height: 30px; }
   .icon-btn, .btn { border: 1px solid var(--line); background: var(--card); color: var(--fg); border-radius: 9px;
               min-width: 36px; min-height: 36px; cursor: pointer; font-size: .92rem; padding: 0 10px; }
-  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #111; font-weight: 600; }
   .btn:disabled { opacity: .4; cursor: default; }
   .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; scroll-margin-top: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; scroll-margin-top: 12px; min-width: 0; }
+  .card-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 8px; }
   .kpi .label { color: var(--muted); font-size: .8rem; display: flex; align-items: center; gap: 6px; }
   .kpi .value { font-size: 1.35rem; font-weight: 650; font-variant-numeric: tabular-nums; }
   .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
   .grid { display: grid; grid-template-columns: 1fr; gap: 12px; margin-bottom: 12px; }
-  @media (min-width: 860px) { .grid { grid-template-columns: 1fr 1fr; } }
-  .chart-box { position: relative; height: 260px; }
-  .subs { display: grid; gap: 12px; }
-  .sub-row { display: grid; gap: 4px; }
-  .sub-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-  .bar { height: 10px; border-radius: 5px; background: var(--line); position: relative; overflow: hidden; }
-  .bar i { position: absolute; inset: 0 auto 0 0; background: var(--accent); border-radius: 5px; }
+  @media (min-width: 860px) { .grid { grid-template-columns: 1fr 1fr; } .wide { grid-column: 1 / -1; } }
+  .ec { width: 100%; height: 300px; }
+  .ec.tall { height: 380px; }
+  #ec-cal { height: 190px; }
   .muted { color: var(--muted); font-size: .82rem; }
   .table-wrap { overflow-x: auto; }
   table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: .88rem; }
@@ -150,25 +145,39 @@
 
   <div class="filter" id="filter"><span class="chip"><span id="filter-text"></span><button id="filter-clear" aria-label="Usuń filtr">✕</button></span></div>
 
+  <section class="card" id="card-calendar" style="margin-bottom:12px">
+    <div class="card-head"><h2>Każdy dzień historii</h2>
+      <div class="seg small" id="cal-metric" role="group" aria-label="Miara kalendarza"><button data-v="cost" aria-pressed="true">Wartość</button><button data-v="tokens">Tokeny</button></div></div>
+    <div class="ec" id="ec-cal"></div>
+  </section>
+
   <section class="cards" id="kpis"></section>
 
   <section class="grid">
-    <div class="card" id="card-kinds"><h2>Tokeny wg rodzaju</h2><div class="chart-box"><canvas id="c-kinds"></canvas></div></div>
-    <div class="card" id="card-cost"><h2>Wartość po cenie API (USD) wg: <span class="split-name">dostawca</span></h2><div class="chart-box"><canvas id="c-cost"></canvas></div></div>
-    <div class="card" id="card-tokens"><h2>Tokeny wg: <span class="split-name">dostawca</span></h2><div class="chart-box"><canvas id="c-tokens"></canvas></div></div>
-    <div class="card" id="card-subs"><h2>Wartość API a opłata za plan</h2><div class="subs" id="subs"></div>
-      <p class="muted">Opłata proporcjonalna do okresu (opłata × 12 / 365 na dzień). Wartość = tokeny po cenie listowej API (ccusage).</p></div>
+    <div class="card wide" id="card-cost"><div class="card-head"><h2>Wartość po cenie API wg: <span class="split-name">dostawca</span></h2></div>
+      <div class="ec" id="ec-cost"></div></div>
+    <div class="card wide" id="card-kinds"><div class="card-head"><h2>Tokeny wg rodzaju</h2>
+      <div class="seg small" id="kinds-scale" role="group" aria-label="Skala"><button data-v="linear" aria-pressed="true">Liniowa</button><button data-v="log">Log</button></div></div>
+      <div class="ec" id="ec-kinds"></div></div>
+    <div class="card" id="card-sankey"><div class="card-head"><h2>Przepływ: maszyna → źródło → model</h2>
+      <div class="seg small" id="sankey-metric" role="group" aria-label="Miara przepływu"><button data-v="cost" aria-pressed="true">Wartość</button><button data-v="tokens">Tokeny</button></div></div>
+      <div class="ec tall" id="ec-sankey"></div></div>
+    <div class="card" id="card-treemap"><div class="card-head"><h2>Wartość: dostawca → model</h2></div>
+      <div class="ec tall" id="ec-treemap"></div></div>
+    <div class="card wide" id="card-subs"><div class="card-head"><h2>Wartość API a opłata za plan</h2></div>
+      <div class="ec" id="ec-subs"></div>
+      <p class="muted" id="subs-note">Opłata proporcjonalna do okresu (opłata × 12 / 365 na dzień). Wartość = tokeny po cenie listowej API (ccusage). Skala logarytmiczna.</p></div>
   </section>
 
   <section class="card" id="card-table">
-    <h2>Wg: <span class="split-name">dostawca</span></h2>
+    <h2 style="margin-bottom:8px">Wg: <span class="split-name">dostawca</span></h2>
     <div class="table-wrap"><table id="tbl"></table></div>
   </section>
 
   <footer class="muted" id="status"></footer>
 </main>
 
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/echarts@6.1.0/dist/echarts.min.js"></script>
 <script>
 "use strict";
 const KINDS = [
@@ -176,17 +185,21 @@ const KINDS = [
   ["cache_read", "Odczyt cache", "--k-cr"], ["output", "Wyjście", "--k-out"],
 ];
 const SPLIT_NAME = { provider: "dostawca", model: "model", source: "źródło", machine: "maszyna" };
-const PALETTE = ["#3b6fd8", "#d48a1f", "#2f9e6e", "#c2417a", "#7b5cd6", "#1f9fb4", "#9a8a2a", "#d0573a", "#6b7a8f", "#4a8f3a"];
-const state = { period: "7", grain: "day", split: "provider", filter: null, data: null, mark: null };
-const charts = {};
+const PALETTE = ["#5b8def", "#e0a03a", "#3fb889", "#d4558f", "#8f74e8", "#2bb0c8", "#b8a640", "#e06a4a", "#8a97ab", "#6aaa52"];
+const state = { period: "7", grain: "day", split: "provider", filter: null, data: null, all: null,
+                calMetric: "cost", kindsScale: "linear", sankeyMetric: "cost" };
+const E = {};  // ECharts instances by element id
 
 function store(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
 function load(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const scrollMode = () => reduceMotion() ? "auto" : "smooth";
 
 // pl-PL numbers: "1,2 mld", "345 mln", "12 tys.", "348 USD", "3,45 USD".
-const nf = (d) => new Intl.NumberFormat("pl-PL", { minimumFractionDigits: d, maximumFractionDigits: d });
+const nfCache = {};
+const nf = (d) => nfCache[d] || (nfCache[d] = new Intl.NumberFormat("pl-PL", { minimumFractionDigits: d, maximumFractionDigits: d }));
 const NB = " ";
 function fmtTok(v) {
   if (v == null) return "–";
@@ -201,20 +214,27 @@ function fmtUsd(micros) {
   const v = micros / 1e6;
   return nf(Math.abs(v) >= 10 ? 0 : 2).format(v) + NB + "USD";
 }
+const fmtTimes = (r) => "×" + nf(r >= 9.95 ? 0 : 1).format(r);
 const MONTHS = ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"];
+const MONTHS_GEN = ["stycznia", "lutego", "marca", "kwietnia", "maja", "czerwca", "lipca", "sierpnia", "września", "października", "listopada", "grudnia"];
+const WEEKDAYS = ["niedziela", "poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota"];
 const dayLabel = (iso) => `${+iso.slice(8, 10)} ${MONTHS[+iso.slice(5, 7) - 1]}`;
+const dayLong = (iso) => `${WEEKDAYS[new Date(iso + "T00:00:00Z").getUTCDay()]}, ${+iso.slice(8, 10)} ${MONTHS_GEN[+iso.slice(5, 7) - 1]} ${iso.slice(0, 4)}`;
+const tokensOf = (r) => r.input + r.cache_write + r.cache_read + r.output;
 
 function monday(iso) {
   const d = new Date(iso + "T00:00:00Z");
   d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
   return d.toISOString().slice(0, 10);
 }
+function daysBetween(start, end) {
+  const out = []; const d = new Date(start + "T00:00:00Z"); const e = new Date(end + "T00:00:00Z");
+  for (; d <= e; d.setUTCDate(d.getUTCDate() + 1)) out.push(d.toISOString().slice(0, 10));
+  return out;
+}
 function bucketKeys(start, end) {
-  const keys = []; const d = new Date(start + "T00:00:00Z"); const e = new Date(end + "T00:00:00Z");
-  for (; d <= e; d.setUTCDate(d.getUTCDate() + 1)) {
-    const k = state.grain === "week" ? monday(d.toISOString().slice(0, 10)) : d.toISOString().slice(0, 10);
-    if (keys[keys.length - 1] !== k) keys.push(k);
-  }
+  const keys = [];
+  for (const day of daysBetween(start, end)) { const k = bucket(day); if (keys[keys.length - 1] !== k) keys.push(k); }
   return keys;
 }
 const bucket = (day) => state.grain === "week" ? monday(day) : day;
@@ -223,83 +243,266 @@ const label = (k) => state.grain === "week" ? "od " + dayLabel(k) : dayLabel(k);
 function setPressed(groupId, v) {
   document.querySelectorAll(`#${groupId} button`).forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
 }
+const applyFilter = (rows) => { const f = state.filter; return f ? rows.filter(r => r[f.key] === f.value) : rows; };
 
-function baseOptions(stackedMoney) {
-  const grid = css("--line"), fg = css("--muted");
+// --- ECharts helpers -------------------------------------------------------------
+function ec(id, onResize) {
+  if (!E[id]) {
+    const el = document.getElementById(id);
+    E[id] = echarts.init(el, null, { renderer: "canvas" });
+    let w = el.clientWidth;
+    new ResizeObserver(() => {
+      if (!E[id]) return;
+      E[id].resize();
+      if (onResize && Math.abs(el.clientWidth - w) > 4) { w = el.clientWidth; onResize(); }
+    }).observe(el);
+  }
+  return E[id];
+}
+function theme() {
+  return { fg: css("--fg"), muted: css("--muted"), line: css("--line"), card: css("--card"), cell: css("--cell"),
+           bg: css("--bg"), accent: css("--accent"), bar: css("--bar") };
+}
+function base(t) {
+  const dur = reduceMotion() ? 0 : 400;
   return {
-    responsive: true, maintainAspectRatio: false, animation: false,
-    interaction: { mode: "index", intersect: false },
-    plugins: {
-      legend: { position: "bottom", labels: { color: fg, boxWidth: 10, boxHeight: 10, font: { size: 11 } } },
-      tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${stackedMoney ? fmtUsd(c.raw * 1e6) : fmtTok(c.raw)}` } },
-    },
-    scales: {
-      x: { stacked: true, ticks: { color: fg, maxRotation: 0, autoSkip: true, font: { size: 11 } }, grid: { display: false } },
-      y: { stacked: true, ticks: { color: fg, font: { size: 11 }, callback: (v) => stackedMoney ? nf(0).format(v) + " $" : fmtTok(v) }, grid: { color: grid } },
-    },
+    backgroundColor: "transparent", animationDuration: dur, animationDurationUpdate: Math.min(dur, 250),
+    textStyle: { fontFamily: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif", color: t.muted },
+    tooltip: { backgroundColor: t.card, borderColor: t.line, borderWidth: 1, textStyle: { color: t.fg, fontSize: 12 },
+               confine: true, extraCssText: "box-shadow: 0 6px 24px rgba(0,0,0,.35); border-radius: 10px;" },
   };
 }
-function drawBar(id, labels, datasets, money) {
-  if (charts[id]) charts[id].destroy();
-  charts[id] = new Chart(document.getElementById(id), { type: "bar", data: { labels, datasets }, options: baseOptions(money) });
+const tipRow = (color, name, value) =>
+  `<div style="display:flex;gap:10px;justify-content:space-between"><span><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${color};margin-right:6px"></span>${esc(name)}</span><b style="font-variant-numeric:tabular-nums">${value}</b></div>`;
+function zoomers(t) {
+  return [
+    { type: "inside", zoomOnMouseWheel: "ctrl", moveOnMouseWheel: false, moveOnMouseMove: true, preventDefaultMouseMove: false },
+    { type: "slider", height: 18, bottom: 6, borderColor: t.line, fillerColor: "rgba(224,180,74,.15)",
+      dataBackground: { lineStyle: { color: t.muted }, areaStyle: { color: t.line } }, textStyle: { color: t.muted, fontSize: 10 },
+      handleStyle: { color: t.accent, borderColor: t.accent }, moveHandleStyle: { color: t.accent }, labelFormatter: "" },
+  ];
+}
+const axisCat = (t, labels) => ({ type: "category", data: labels, axisLine: { lineStyle: { color: t.line } },
+  axisTick: { show: false }, axisLabel: { color: t.muted, fontSize: 10, hideOverlap: true } });
+const axisVal = (t, fmt, type = "value") => ({ type, splitLine: { lineStyle: { color: t.line } },
+  axisLabel: { color: t.muted, fontSize: 10, formatter: fmt } });
+
+// --- calendar heatmap (all history) ----------------------------------------------
+function renderCalendar() {
+  if (!state.all) return;
+  const t = theme(), rows = applyFilter(state.all.rows);
+  const end = state.all.end;
+  let start = state.all.start;
+  const yearAgo = new Date(end + "T00:00:00Z"); yearAgo.setUTCDate(yearAgo.getUTCDate() - 364);
+  if (start < yearAgo.toISOString().slice(0, 10)) start = yearAgo.toISOString().slice(0, 10);
+  const metric = state.calMetric, val = metric === "cost" ? (r) => r.cost_usd_micros || 0 : tokensOf;
+  const byDay = new Map(), parts = new Map();
+  rows.forEach(r => {
+    if (r.day < start) return;
+    byDay.set(r.day, (byDay.get(r.day) || 0) + val(r));
+    const m = parts.get(r.day) || new Map(); m.set(r.model, (m.get(r.model) || 0) + val(r)); parts.set(r.day, m);
+  });
+  const days = daysBetween(start, end);
+  const data = days.map(d => [d, byDay.get(d) || 0]);
+  const max = Math.max(1, ...data.map(x => x[1]));
+  const el = document.getElementById("ec-cal");
+  const weeks = Math.ceil(days.length / 7) + 1;
+  const cell = Math.max(10, Math.min(22, Math.floor((el.clientWidth - 46) / weeks)));
+  el.style.height = (cell * 7 + 74) + "px";
+  const fmt = metric === "cost" ? fmtUsd : fmtTok;
+  const chart = ec("ec-cal", renderCalendar);
+  chart.resize();
+  chart.setOption({
+    ...base(t),
+    tooltip: { ...base(t).tooltip, formatter: (p) => {
+      const [d, v] = p.data; const m = parts.get(d);
+      const top = m ? [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4) : [];
+      return `<b>${dayLong(d)}</b><div style="font-size:15px;margin:2px 0 6px">${fmt(v)}</div>` +
+        (top.length ? top.map(([name, x], i) => tipRow(PALETTE[i], name, fmt(x))).join("") : `<span style="color:${t.muted}">bez użycia</span>`);
+    } },
+    visualMap: { type: "continuous", min: 0, max, orient: "horizontal", left: "center", bottom: 0, itemHeight: 120, itemWidth: 10,
+                 calculable: false, text: ["więcej", "mniej"], textStyle: { color: t.muted, fontSize: 10 },
+                 inRange: { color: [t.cell, t.accent] }, formatter: (v) => fmt(v) },
+    calendar: { range: [start, end], top: 22, left: 34, right: 8, cellSize: [cell, cell],
+                splitLine: { show: false }, itemStyle: { color: t.cell, borderColor: t.card, borderWidth: 2 },
+                yearLabel: { show: false }, monthLabel: { nameMap: MONTHS, color: t.muted, fontSize: 10 },
+                dayLabel: { firstDay: 1, nameMap: ["nd", "pn", "wt", "śr", "cz", "pt", "so"], color: t.muted, fontSize: 10 } },
+    series: [{ type: "heatmap", coordinateSystem: "calendar", data,
+               emphasis: { itemStyle: { borderColor: t.fg, borderWidth: 1 } } }],
+  }, true);
 }
 
-function filteredRows() {
-  const d = state.data, f = state.filter;
-  return f ? d.rows.filter(r => r[f.key] === f.value) : d.rows;
-}
-
+// --- period charts -----------------------------------------------------------------
 function render() {
   const d = state.data; if (!d) return;
+  const t = theme();
   document.querySelectorAll(".split-name").forEach(el => el.textContent = SPLIT_NAME[state.split]);
-  const rows = filteredRows();
+  const rows = applyFilter(d.rows);
   const f = state.filter;
   document.getElementById("filter").classList.toggle("on", !!f);
   if (f) document.getElementById("filter-text").textContent = `Filtr: ${SPLIT_NAME[f.key] || f.key} = ${f.value}`;
 
-  // Totals from the (filtered) rows: the same sums as the API totals without a filter.
-  const t = { reasoning: 0, cost_usd_micros: 0, unpriced_rows: 0 };
-  KINDS.forEach(([k]) => t[k] = 0);
+  const tot = { reasoning: 0, cost_usd_micros: 0, unpriced_rows: 0 };
+  KINDS.forEach(([k]) => tot[k] = 0);
   rows.forEach(r => {
-    KINDS.forEach(([k]) => t[k] += r[k] || 0); t.reasoning += r.reasoning || 0;
-    if (r.cost_usd_micros == null) t.unpriced_rows++; else t.cost_usd_micros += r.cost_usd_micros;
+    KINDS.forEach(([k]) => tot[k] += r[k] || 0); tot.reasoning += r.reasoning || 0;
+    if (r.cost_usd_micros == null) tot.unpriced_rows++; else tot.cost_usd_micros += r.cost_usd_micros;
   });
-
   const kpis = KINDS.map(([k, name, color]) =>
-    `<div class="card kpi"><div class="label"><span class="dot" style="background:var(${color})"></span>${name}</div><div class="value">${fmtTok(t[k])}</div></div>`);
-  kpis.push(`<div class="card kpi"><div class="label">Wartość po cenie API</div><div class="value">${fmtUsd(t.cost_usd_micros)}${t.unpriced_rows ? "<small>*</small>" : ""}</div></div>`);
+    `<div class="card kpi"><div class="label"><span class="dot" style="background:var(${color})"></span>${name}</div><div class="value">${fmtTok(tot[k])}</div></div>`);
+  kpis.push(`<div class="card kpi"><div class="label">Wartość po cenie API</div><div class="value">${fmtUsd(tot.cost_usd_micros)}${tot.unpriced_rows ? "<small>*</small>" : ""}</div></div>`);
   document.getElementById("kpis").innerHTML = kpis.join("");
 
   const keys = bucketKeys(d.start, d.end); const idx = new Map(keys.map((k, i) => [k, i]));
   const labels = keys.map(label);
+  const many = keys.length > 20;
 
-  drawBar("c-kinds", labels, KINDS.map(([k, name, color]) => {
+  // Cost by split: stacked bars over time.
+  const groups = [...new Set(rows.map(r => r[state.split]))];
+  const sums = new Map(groups.map(g => [g, 0]));
+  rows.forEach(r => sums.set(r[state.split], sums.get(r[state.split]) + (r.cost_usd_micros || 0)));
+  groups.sort((a, b) => sums.get(b) - sums.get(a));
+  const color = new Map(groups.map((g, i) => [g, PALETTE[i % PALETTE.length]]));
+  const costSeries = groups.map(g => {
+    const arr = new Array(keys.length).fill(0);
+    rows.forEach(r => { if (r[state.split] === g) arr[idx.get(bucket(r.day))] += (r.cost_usd_micros || 0) / 1e6; });
+    return { name: g, type: "bar", stack: "c", data: arr, itemStyle: { color: color.get(g) }, barMaxWidth: 28,
+             emphasis: { focus: "series" } };
+  });
+  const tipList = (fmt) => (ps) => {
+    const list = ps.filter(p => p.value).sort((a, b) => b.value - a.value);
+    const sum = list.reduce((a, p) => a + p.value, 0);
+    return `<b>${ps[0].axisValueLabel}</b><div style="font-size:15px;margin:2px 0 6px">${fmt(sum)}</div>` +
+      list.slice(0, 8).map(p => tipRow(p.color, p.seriesName, fmt(p.value))).join("") +
+      (list.length > 8 ? `<div style="color:${t.muted}">+${list.length - 8} więcej</div>` : "");
+  };
+  ec("ec-cost").setOption({
+    ...base(t),
+    tooltip: { ...base(t).tooltip, trigger: "axis", axisPointer: { type: "shadow" }, formatter: tipList(v => fmtUsd(v * 1e6)) },
+    legend: { type: "scroll", top: 0, textStyle: { color: t.muted, fontSize: 11 }, pageTextStyle: { color: t.muted }, itemWidth: 10, itemHeight: 10 },
+    grid: { left: 8, right: 8, top: 34, bottom: many ? 34 : 8, containLabel: true },
+    xAxis: axisCat(t, labels), yAxis: axisVal(t, (v) => nf(0).format(v) + " $"),
+    dataZoom: many ? zoomers(t) : [], series: costSeries,
+  }, true);
+
+  // Token kinds: stacked area (linear) or separate lines (log: stacking makes no sense there).
+  const log = state.kindsScale === "log";
+  const kindSeries = KINDS.map(([k, name, cvar]) => {
     const arr = new Array(keys.length).fill(0);
     rows.forEach(r => { arr[idx.get(bucket(r.day))] += r[k] || 0; });
-    return { label: name, data: arr, backgroundColor: css(color), borderWidth: 0 };
-  }), false);
-
-  const groups = [...new Set(rows.map(r => r[state.split]))];
-  const sums = new Map(groups.map(g => [g, rows.filter(r => r[state.split] === g).reduce((a, r) => a + (r.cost_usd_micros || 0), 0)]));
-  groups.sort((a, b) => sums.get(b) - sums.get(a));
-  const series = (fn) => groups.map((g, i) => {
-    const arr = new Array(keys.length).fill(0);
-    rows.forEach(r => { if (r[state.split] === g) arr[idx.get(bucket(r.day))] += fn(r); });
-    return { label: g, data: arr, backgroundColor: PALETTE[i % PALETTE.length], borderWidth: 0 };
+    const c = css(cvar);
+    return { name, type: "line", stack: log ? undefined : "k", data: log ? arr.map(v => v > 0 ? v : null) : arr,
+             showSymbol: false, smooth: 0.2, lineStyle: { width: 1.5, color: c }, itemStyle: { color: c },
+             areaStyle: log ? undefined : { opacity: .55, color: c }, connectNulls: false, emphasis: { focus: "series" } };
   });
-  drawBar("c-cost", labels, series(r => (r.cost_usd_micros || 0) / 1e6), true);
-  drawBar("c-tokens", labels, series(r => r.input + r.cache_write + r.cache_read + r.output), false);
+  ec("ec-kinds").setOption({
+    ...base(t),
+    tooltip: { ...base(t).tooltip, trigger: "axis", formatter: tipList(fmtTok) },
+    legend: { top: 0, textStyle: { color: t.muted, fontSize: 11 }, itemWidth: 10, itemHeight: 10 },
+    grid: { left: 8, right: 8, top: 34, bottom: many ? 34 : 8, containLabel: true },
+    xAxis: { ...axisCat(t, labels), boundaryGap: false },
+    yAxis: { ...axisVal(t, fmtTok, log ? "log" : "value"), ...(log ? { logBase: 10 } : {}) },
+    dataZoom: many ? zoomers(t) : [], series: kindSeries,
+  }, true);
 
-  const subs = f && f.key === "provider" ? d.subscriptions.filter(s => s.provider === f.value) : d.subscriptions;
-  document.getElementById("subs").innerHTML = subs.map(s => {
-    const ratio = s.fee_usd_micros ? s.value_usd_micros / s.fee_usd_micros : null;
-    return `<div class="sub-row">
-      <div class="sub-head"><b>${esc(s.plan || s.provider)}</b><span>${fmtUsd(s.value_usd_micros)}${s.value_is_lower_bound ? "*" : ""} wobec ${fmtUsd(s.fee_usd_micros)}${ratio != null ? ` · <b>×${nf(ratio >= 9.95 ? 0 : 1).format(ratio)}</b>` : ""}</span></div>
-      <div class="bar" title="opłata jako część wartości"><i style="width:${ratio ? Math.min(100, 100 / Math.max(ratio, 1e-9)) : 0}%"></i></div>
-      <div class="muted">${esc(s.provider)} · ${s.plan ? `${fmtUsd(s.plan_fee_month_usd_micros)}/mies.` : "brak planu"}${s.plan_note ? " — " + esc(s.plan_note) : ""}${s.value_is_lower_bound ? " · * część modeli nie ma ceny: wartość to dolna granica" : ""}</div>
-    </div>`;
-  }).join("") || '<p class="muted">Brak wierszy z subskrypcji w tym okresie.</p>';
+  renderSankey(rows, t);
+  renderTreemap(rows, t);
+  renderSubs(d, t);
+  renderTable(rows, tot);
+}
 
+function renderSankey(rows, t) {
+  const val = state.sankeyMetric === "cost" ? (r) => (r.cost_usd_micros || 0) / 1e6 : tokensOf;
+  const fmt = state.sankeyMetric === "cost" ? (v) => fmtUsd(v * 1e6) : fmtTok;
+  const links = new Map(), nodes = new Map();
+  const add = (a, b, v) => { if (v <= 0) return; const k = a + "\u0000" + b; links.set(k, (links.get(k) || 0) + v); nodes.set(a, 1); nodes.set(b, 1); };
+  const size = new Map(); let total = 0;
+  rows.forEach(r => {
+    const v = val(r); add("m:" + r.machine, "s:" + r.source, v); add("s:" + r.source, "x:" + r.model, v);
+    if (v > 0) { total += v; size.set("x:" + r.model, (size.get("x:" + r.model) || 0) + v); }
+  });
+  const depth = { m: 0, s: 1, x: 2 };
+  const nodeColor = (n) => n[0] === "m" ? t.muted : n[0] === "s" ? t.accent : PALETTE[[...nodes.keys()].filter(k => k[0] === "x").indexOf(n) % PALETTE.length];
+  ec("ec-sankey").setOption({
+    ...base(t),
+    tooltip: { ...base(t).tooltip, trigger: "item", formatter: (p) => p.dataType === "edge"
+      ? `${esc(p.data.source.slice(2))} → ${esc(p.data.target.slice(2))}<br><b>${fmt(p.data.value)}</b>`
+      : `${esc(p.name.slice(2))}<br><b>${fmt(p.value)}</b>` },
+    series: [{
+      type: "sankey", left: 4, right: 4, top: 8, bottom: 8, nodeWidth: 10, nodeGap: 8, draggable: false,
+      layoutIterations: 32, emphasis: { focus: "adjacency" },
+      data: [...nodes.keys()].map(n => ({ name: n, depth: depth[n[0]], itemStyle: { color: nodeColor(n), borderWidth: 0 },
+        label: { position: n[0] === "x" ? "left" : "right" } })),
+      links: [...links.entries()].map(([k, v]) => { const [source, target] = k.split("\u0000"); return { source, target, value: v }; }),
+      lineStyle: { color: "gradient", curveness: 0.5, opacity: 0.35 },
+      // Tiny models get no label (they overlap); the tooltip still names them.
+      label: { color: t.fg, fontSize: 11, formatter: (p) => p.name[0] === "x" && (size.get(p.name) || 0) < total * 0.02 ? "" : p.name.slice(2) },
+    }],
+  }, true);
+}
+
+function renderTreemap(rows, t) {
+  const tree = new Map();
+  rows.forEach(r => {
+    const c = r.cost_usd_micros || 0; if (c <= 0) return;
+    const p = tree.get(r.provider) || new Map(); p.set(r.model, (p.get(r.model) || 0) + c); tree.set(r.provider, p);
+  });
+  const total = [...tree.values()].reduce((a, m) => a + [...m.values()].reduce((x, y) => x + y, 0), 0) || 1;
+  const data = [...tree.entries()].map(([prov, m], i) => ({
+    name: prov, itemStyle: { color: PALETTE[i % PALETTE.length] },
+    children: [...m.entries()].map(([model, c]) => ({ name: model, value: c / 1e6 })),
+  }));
+  ec("ec-treemap").setOption({
+    ...base(t),
+    tooltip: { ...base(t).tooltip, formatter: (p) => `${esc(p.treePathInfo.slice(1).map(x => x.name).join(" → "))}<br><b>${fmtUsd(p.value * 1e6)}</b> · ${nf(1).format(100 * p.value * 1e6 / total)}%` },
+    series: [{
+      type: "treemap", data, left: 0, right: 0, top: 0, bottom: 26, roam: false, nodeClick: "zoomToNode",
+      breadcrumb: { bottom: 0, height: 20, itemStyle: { color: t.cell, borderColor: t.line, textStyle: { color: t.fg } } },
+      label: { show: true, color: "#fff", fontSize: 11, lineHeight: 15, overflow: "truncate",
+               formatter: (p) => `${p.name}\n${fmtUsd(p.value * 1e6)}` },
+      upperLabel: { show: true, height: 20, color: "#fff", fontSize: 11, overflow: "truncate",
+                    formatter: (p) => `${p.name} · ${fmtUsd(p.value * 1e6)}` },
+      levels: [
+        { itemStyle: { borderColor: t.card, borderWidth: 0, gapWidth: 3 }, upperLabel: { show: false } },
+        { itemStyle: { borderColor: t.card, borderWidth: 3, gapWidth: 2 }, colorSaturation: [0.35, 0.6] },
+        { colorSaturation: [0.35, 0.6], itemStyle: { borderWidth: 1, borderColorSaturation: 0.6, gapWidth: 1 } },
+      ],
+      emphasis: { itemStyle: { borderColor: t.accent, borderWidth: 2 } },
+    }],
+  }, true);
+}
+
+function renderSubs(d, t) {
+  const f = state.filter;
+  const subs = (f && f.key === "provider" ? d.subscriptions.filter(s => s.provider === f.value) : d.subscriptions)
+    .filter(s => s.fee_usd_micros);
+  const el = document.getElementById("ec-subs");
+  el.style.height = Math.max(120, subs.length * 64 + 50) + "px";
+  const names = subs.map(s => s.plan || s.provider);
+  const ec_ = ec("ec-subs"); ec_.resize();
+  ec_.setOption({
+    ...base(t),
+    tooltip: { ...base(t).tooltip, trigger: "axis", axisPointer: { type: "shadow" }, formatter: (ps) => {
+      const s = subs[ps[0].dataIndex];
+      return `<b>${esc(names[ps[0].dataIndex])}</b><br>${tipRow(t.bar, "opłata (okres)", fmtUsd(s.fee_usd_micros))}${tipRow(t.accent, "wartość API", fmtUsd(s.value_usd_micros))}` +
+        `<div style="margin-top:4px">${fmtTimes(s.value_usd_micros / s.fee_usd_micros)} ${s.value_is_lower_bound ? "(dolna granica)" : ""}</div>` +
+        (s.plan_note ? `<div style="color:${t.muted}">${esc(s.plan_note)}</div>` : "");
+    } },
+    legend: { top: 0, textStyle: { color: t.muted, fontSize: 11 }, itemWidth: 10, itemHeight: 10 },
+    grid: { left: 8, right: 56, top: 28, bottom: 4, containLabel: true },
+    yAxis: { type: "category", data: names, inverse: true, axisLine: { lineStyle: { color: t.line } }, axisTick: { show: false },
+             axisLabel: { color: t.fg, fontSize: 12, fontWeight: 600 } },
+    xAxis: { type: "log", logBase: 10, splitLine: { lineStyle: { color: t.line } }, axisLabel: { color: t.muted, fontSize: 10, formatter: (v) => nf(0).format(v) + " $" } },
+    series: [
+      { name: "opłata (okres)", type: "bar", data: subs.map(s => Math.max(0.01, s.fee_usd_micros / 1e6)), itemStyle: { color: t.bar, borderRadius: 4 }, barGap: "15%", barMaxWidth: 18 },
+      { name: "wartość API", type: "bar", data: subs.map(s => Math.max(0.01, s.value_usd_micros / 1e6)), itemStyle: { color: t.accent, borderRadius: 4 }, barMaxWidth: 18,
+        label: { show: true, position: "right", color: t.fg, fontWeight: 700, fontSize: 13,
+                 formatter: (p) => fmtTimes(subs[p.dataIndex].value_usd_micros / subs[p.dataIndex].fee_usd_micros) } },
+    ],
+  }, true);
+}
+
+function renderTable(rows, tot) {
   const agg = new Map();
   rows.forEach(r => {
     const g = r[state.split];
@@ -311,74 +514,61 @@ function render() {
   const sorted = [...agg.entries()].sort((a, b) => b[1].cost - a[1].cost);
   const head = `<thead><tr><th>${SPLIT_NAME[state.split]}</th>${KINDS.map(([, n]) => `<th>${n}</th>`).join("")}<th>Rozumowanie</th><th>Wartość</th></tr></thead>`;
   const body = sorted.map(([g, a]) => `<tr><td>${esc(g)}</td>${KINDS.map(([k]) => `<td>${fmtTok(a[k])}</td>`).join("")}<td>${a.reasoning ? fmtTok(a.reasoning) : "–"}</td><td>${fmtUsd(a.cost)}${a.unpriced ? "*" : ""}</td></tr>`).join("");
-  const foot = `<tfoot><tr><td>Razem</td>${KINDS.map(([k]) => `<td>${fmtTok(t[k])}</td>`).join("")}<td>${t.reasoning ? fmtTok(t.reasoning) : "–"}</td><td>${fmtUsd(t.cost_usd_micros)}</td></tr></tfoot>`;
+  const foot = `<tfoot><tr><td>Razem</td>${KINDS.map(([k]) => `<td>${fmtTok(tot[k])}</td>`).join("")}<td>${tot.reasoning ? fmtTok(tot.reasoning) : "–"}</td><td>${fmtUsd(tot.cost_usd_micros)}</td></tr></tfoot>`;
   document.getElementById("tbl").innerHTML = head + `<tbody>${body}</tbody>` + foot;
-
-  if (state.mark) markDay(state.mark.chart, state.mark.day);
 }
 
-// Show the tooltip of one day on a chart (the "show me" highlight).
-function markDay(chartId, day) {
-  const ch = charts[chartId]; if (!ch) return;
-  const keys = bucketKeys(state.data.start, state.data.end);
-  const i = keys.indexOf(bucket(day)); if (i < 0) return;
-  const active = ch.data.datasets.map((_, di) => ({ datasetIndex: di, index: i }))
-    .filter(a => ch.data.datasets[a.datasetIndex].data[i]);
-  if (!active.length) return;
-  const el = ch.getDatasetMeta(active[0].datasetIndex).data[i];
-  ch.setActiveElements(active);
-  ch.tooltip.setActiveElements(active, { x: el.x, y: el.y });
-  ch.update();
-}
+function renderAll() { renderCalendar(); render(); }
 
-async function refresh() {
-  const res = await fetch(`api/usage?days=${state.period}`, { credentials: "same-origin" });
-  if (!res.ok) throw new Error(`api/usage: HTTP ${res.status}`);
-  state.data = await res.json();
-  render();
+// --- data ---------------------------------------------------------------------------
+async function getJson(url) {
+  const res = await fetch(url, { credentials: "same-origin" });
+  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+  return res.json();
 }
+async function refresh() { state.data = await getJson(`api/usage?days=${state.period}`); render(); }
+async function refreshAll() { state.all = await getJson("api/usage?days=all"); renderCalendar(); }
 async function loadStatus() {
   try {
-    const s = await (await fetch("api/status", { credentials: "same-origin" })).json();
+    const s = await getJson("api/status");
     document.getElementById("status").textContent = `${state.data ? state.data.start + " .. " + state.data.end + " · " : ""}` +
       s.spaces.map(x => `${x.machine}: ${x.last ? (x.last.ok ? "ostatni import " + x.last.at : "import nieudany " + x.last.at) : "jeszcze bez importu"}`).join(" · ") +
       " · wartość = cena listowa API (ccusage); * = część wierszy bez ceny";
   } catch (e) {}
 }
+const showError = (e) => { document.getElementById("kpis").innerHTML = `<p class="err">${esc(e.message)}</p>`; };
 
-function bind(groupId, key, after) {
+function bind(groupId, key, after, persist = true) {
   document.getElementById(groupId).addEventListener("click", (e) => {
     const b = e.target.closest("button"); if (!b) return;
-    state[key] = b.dataset.v; state.mark = null; setPressed(groupId, b.dataset.v); store("andvari." + key, b.dataset.v); after();
+    state[key] = b.dataset.v; setPressed(groupId, b.dataset.v); if (persist) store("andvari." + key, b.dataset.v); after();
   });
 }
-for (const k of ["period", "grain", "split"]) {
-  const v = load("andvari." + k); if (v && document.querySelector(`#${k} button[data-v="${v}"]`)) { state[k] = v; setPressed(k, v); }
+for (const k of ["period", "grain", "split", "calMetric", "kindsScale", "sankeyMetric"]) {
+  const id = { calMetric: "cal-metric", kindsScale: "kinds-scale", sankeyMetric: "sankey-metric" }[k] || k;
+  const v = load("andvari." + k); if (v && document.querySelector(`#${id} button[data-v="${v}"]`)) { state[k] = v; setPressed(id, v); }
 }
-const showError = (e) => { document.getElementById("kpis").innerHTML = `<p class="err">${esc(e.message)}</p>`; };
 bind("period", "period", () => refresh().then(loadStatus).catch(showError));
 bind("grain", "grain", render);
 bind("split", "split", render);
-document.getElementById("filter-clear").addEventListener("click", () => { state.filter = null; state.mark = null; render(); });
+bind("cal-metric", "calMetric", renderCalendar);
+bind("kinds-scale", "kindsScale", render);
+bind("sankey-metric", "sankeyMetric", render);
+document.getElementById("filter-clear").addEventListener("click", () => { state.filter = null; renderAll(); });
 
-const theme = load("andvari.theme"); if (theme) document.documentElement.dataset.theme = theme;
+document.documentElement.dataset.theme = load("andvari.theme") === "light" ? "light" : "dark";
 document.getElementById("theme").addEventListener("click", () => {
-  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
-  const cur = document.documentElement.dataset.theme || (dark ? "dark" : "light");
-  const next = cur === "dark" ? "light" : "dark";
-  document.documentElement.dataset.theme = next; store("andvari.theme", next); render();
+  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = next; store("andvari.theme", next); renderAll();
 });
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh().then(loadStatus).catch(showError); });
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) Promise.all([refresh(), refreshAll()]).then(loadStatus).catch(showError);
+});
 
 // --- intro story: one insight per slide ---------------------------------------------
 const intro = document.getElementById("intro"), track = document.getElementById("track");
 const prevBtn = document.getElementById("prev"), nextBtn = document.getElementById("next");
 const story = { items: [], settled: 0, pending: null, today: null };
-const CHART_CARD = { cost: "card-cost", tokens: "card-tokens", kinds: "card-kinds", subs: "card-subs", table: "card-table" };
-const CHART_CANVAS = { cost: "c-cost", tokens: "c-tokens", kinds: "c-kinds" };
-const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-const scrollMode = () => reduceMotion() ? "auto" : "smooth";
 
 function spark(fig) {
   const s = fig.spark, n = s.series.length, max = Math.max(...s.series, 1e-9);
@@ -435,8 +625,9 @@ function goTo(i) {
   i = Math.max(0, Math.min(s.length - 1, i));
   story.pending = i;
   syncMarkers(i);
-  track.scrollTo({ left: s[i].offsetLeft - s[0].offsetLeft, behavior: scrollMode() });
-  if (Math.abs(track.scrollLeft - (s[i].offsetLeft - s[0].offsetLeft)) < 1) onSettle();  // no scroll needed
+  const left = s[i].offsetLeft - s[0].offsetLeft;
+  track.scrollTo({ left, behavior: scrollMode() });
+  if (Math.abs(track.scrollLeft - left) < 1) onSettle();  // no scroll needed
 }
 function syncMarkers(i) {
   document.querySelectorAll("#markers button").forEach((b, k) => {
@@ -488,32 +679,58 @@ function openIntro() {
 function closeIntro() {
   intro.hidden = true;
   document.getElementById("replay").hidden = !story.items.length;
-  document.getElementById("kpis").scrollIntoView({ behavior: scrollMode(), block: "start" });
+  document.getElementById("card-calendar").scrollIntoView({ behavior: scrollMode(), block: "start" });
 }
 document.getElementById("replay").addEventListener("click", () => {
   openIntro(); intro.scrollIntoView({ behavior: scrollMode(), block: "start" }); track.focus({ preventScroll: true });
 });
 
-// "Show me": apply the insight's focus (period, grain, split, filter) and point at the chart.
+// "Show me": apply the insight's focus to the charts, then point at one chart.
+const CARD = { calendar: "card-calendar", cost: "card-cost", kinds: "card-kinds", tokens: "card-kinds",
+               sankey: "card-sankey", treemap: "card-treemap", subs: "card-subs", table: "card-table" };
 async function showMe(it) {
   const f = it.focus || {};
   const periodChanged = f.period && f.period !== state.period;
   for (const k of ["period", "grain", "split"]) if (f[k]) { state[k] = f[k]; setPressed(k, f[k]); }
+  if (f.metric && f.chart === "sankey") { state.sankeyMetric = f.metric; setPressed("sankey-metric", f.metric); }
+  if (f.chart === "kinds") { state.kindsScale = "linear"; setPressed("kinds-scale", "linear"); }
   const flt = f.filter ? Object.entries(f.filter)[0] : null;
   state.filter = flt ? { key: flt[0], value: flt[1] } : null;
-  state.mark = f.day && CHART_CANVAS[f.chart] ? { chart: CHART_CANVAS[f.chart], day: f.day } : null;
-  try { if (periodChanged) await refresh(); else render(); } catch (e) { showError(e); return; }
-  const card = document.getElementById(CHART_CARD[f.chart] || "card-cost");
+  try { if (periodChanged) await refresh(); else render(); renderCalendar(); } catch (e) { showError(e); return; }
+  const card = document.getElementById(CARD[f.chart] || "card-cost");
   card.scrollIntoView({ behavior: scrollMode(), block: "center" });
   card.classList.remove("flash"); void card.offsetWidth; card.classList.add("flash");
   setTimeout(() => card.classList.remove("flash"), 2200);
+  setTimeout(() => pointAt(f), reduceMotion() ? 50 : 500);
+}
+function pointAt(f) {
+  if (f.chart === "calendar" && f.day && E["ec-cal"] && state.all) {
+    const opt = E["ec-cal"].getOption(); const data = opt.series[0].data;
+    const i = data.findIndex(x => x[0] === f.day);
+    if (i >= 0) { E["ec-cal"].dispatchAction({ type: "highlight", seriesIndex: 0, dataIndex: i });
+                  E["ec-cal"].dispatchAction({ type: "showTip", seriesIndex: 0, dataIndex: i }); }
+  } else if ((f.chart === "cost" || f.chart === "kinds") && state.data) {
+    const ch = E[f.chart === "cost" ? "ec-cost" : "ec-kinds"];
+    const keys = bucketKeys(state.data.start, state.data.end);
+    if (f.day) {
+      const i = keys.indexOf(bucket(f.day));
+      if (i >= 0) {
+        if (keys.length > 20) ch.dispatchAction({ type: "dataZoom", startValue: Math.max(0, i - 10), endValue: Math.min(keys.length - 1, i + 10) });
+        ch.dispatchAction({ type: "showTip", seriesIndex: 0, dataIndex: i });
+      }
+    } else if (keys.length) {
+      ch.dispatchAction({ type: "showTip", seriesIndex: 0, dataIndex: keys.length - 1 });
+    }
+    if (f.name && f.chart === "cost") ch.dispatchAction({ type: "highlight", seriesName: f.name });
+  } else if (f.chart === "treemap" && f.name) {
+    E["ec-treemap"].dispatchAction({ type: "highlight", seriesIndex: 0, name: f.name });
+    E["ec-treemap"].dispatchAction({ type: "showTip", seriesIndex: 0, name: f.name });
+  }
 }
 
 async function loadInsights() {
   try {
-    const res = await fetch("api/insights", { credentials: "same-origin" });
-    if (!res.ok) return;
-    const data = await res.json();
+    const data = await getJson("api/insights");
     story.today = data.today;
     if (!data.insights.length) return;
     buildStory(data.insights);
@@ -522,8 +739,9 @@ async function loadInsights() {
   } catch (e) {}
 }
 
+if (!window.echarts) showError(new Error("Nie udało się wczytać ECharts (cdn.jsdelivr.net)."));
 loadInsights();
-refresh().then(loadStatus).catch(showError);
+Promise.all([refresh(), refreshAll()]).then(loadStatus).catch(showError);
 </script>
 </body>
 </html>
