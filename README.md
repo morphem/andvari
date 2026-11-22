@@ -89,6 +89,7 @@ uv run andvari report                # last 7 days
 uv run andvari report --days 30
 uv run andvari report --week         # Monday to today
 uv run pytest                        # tests (fixtures only, no ccusage call)
+node tools/harness/harness.mjs       # browser harness: the page on a synthetic ledger (tools/harness/README.md)
 ANDVARI_LOOP=0 uv run uvicorn andvari.server:app --port 4199   # page + API on the lab database
 ```
 
@@ -146,5 +147,15 @@ python3 -c "import sqlite3, os; c = sqlite3.connect(os.path.expanduser(
   FastAPI + uvicorn; pytest for tests. The page uses Apache ECharts 6.1.0 from jsDelivr (no build): a calendar heatmap of all
   history, cost bars and token-kind areas with zoom, a Sankey (machine → source → model), a
   treemap (provider → model) and plan value vs fee. Dark theme by default.
+- **Look (owner, 2026-11-22): Matrix.** Near-black background, phosphor greens as the main
+  palette with cyan and amber as accents (so 5+ models stay apart), JetBrains Mono (Google Fonts)
+  for headings and numbers, a soft glow on key numbers, a black→green heatmap. Light theme: green
+  ink on paper. Every colour is a CSS token (`web/index.html`, `:root`); the charts read the same
+  tokens. A faint "digital rain" runs behind the open intro, in the dark theme only, never under
+  `prefers-reduced-motion`, and stops when the intro is closed, off screen or the tab is hidden.
+- **Browser harness (owner, 2026-11-22: "the Huginn way").** `tools/harness/`: Playwright, the
+  real app on a synthetic ledger (never the real database), phone (Pixel 7) and desktop profiles,
+  `--slow`/`--latency` for a slow phone. Cases: `docs/frontend-test-cases.md`. CI runs the smoke
+  set on every push (job pinned to `ubuntu-24.04`) and every case weekly.
 
 Design and next steps: [`docs/design.md`](docs/design.md).

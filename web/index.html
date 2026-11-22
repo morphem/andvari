@@ -6,46 +6,73 @@
 <meta name="color-scheme" content="dark light">
 <meta name="robots" content="noindex, nofollow">
 <title>Andvari</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='%23d4a72c'/%3E%3Ccircle cx='16' cy='16' r='7' fill='none' stroke='%23fff' stroke-width='3'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23030603'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2300ff41' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='3.5' fill='%2300ff41'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&display=swap">
 <style>
-  /* Dark is the default; the light variant is a toggle (stored per browser). */
+  /* Matrix palette. Dark (phosphor green on near-black) is the default; the light variant
+     (green ink on paper) is a toggle, stored per browser. Every colour is a token here; the charts
+     read them too. Text pairs (fg, muted, accent on bg/card; on-accent on accent) keep WCAG AA
+     contrast: the harness measures them (case C4). */
+  :root {
+    --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
   :root, :root[data-theme="dark"] {
     color-scheme: dark;
-    --bg: #0f0f0d; --card: #1a1916; --fg: #ece9e1; --muted: #9a958a; --line: #2e2c27; --cell: #24221e;
-    --accent: #e0b44a; --accent-soft: #3a311b; --good: #5cc28a; --warn: #e5825a; --bar: #4a473f;
-    --k-input: #6c9bf5; --k-cw: #f0ad4e; --k-cr: #8d93a8; --k-out: #4fc795;
+    --bg: #030603; --card: #091109; --fg: #d4ffd9; --muted: #6fae7a; --line: #173a1d; --cell: #0d170e;
+    --accent: #00ff41; --on-accent: #001a05; --accent-soft: #003b10; --accent-fill: rgb(0 255 65 / .12);
+    --good: #00ff41; --warn: #ffb000; --bar: #1f5a2a;
+    --glow: 0 0 6px rgb(0 255 65 / .55), 0 0 18px rgb(0 255 65 / .22);
+    --shadow: 0 6px 24px rgb(0 0 0 / .6);
+    --k-input: #00d9ff; --k-cw: #ffb000; --k-cr: #1f8a3a; --k-out: #00ff41;
+    /* Categorical: greens that stay apart, plus cyan and amber for the 5+ model case. */
+    --c1: #00ff41; --c2: #00d9ff; --c3: #ffb000; --c4: #a8ff9e; --c5: #00a83a; --c6: #d4ff3a; --c7: #4fd1a5; --c8: #6f8f74;
+    --tree-label: #001a05;
+    /* Heatmap ramp: black to phosphor. */
+    --heat-0: #0d170e; --heat-1: #003b00; --heat-2: #008f11; --heat-3: #00ff41;
+    --rain: #00ff41;
   }
   :root[data-theme="light"] {
     color-scheme: light;
-    --bg: #f6f5f1; --card: #ffffff; --fg: #1d1c19; --muted: #6b675e; --line: #e4e1d8; --cell: #eeebe3;
-    --accent: #a8781a; --accent-soft: #f3e7c8; --good: #2f7d4f; --warn: #b4532a; --bar: #c9c4b6;
-    --k-input: #3b6fd8; --k-cw: #d48a1f; --k-cr: #8a8fa3; --k-out: #2f9e6e;
+    --bg: #f2f6ee; --card: #fbfdf9; --fg: #0a2410; --muted: #3b5e43; --line: #cfdcca; --cell: #e4ece0;
+    --accent: #006b1d; --on-accent: #ffffff; --accent-soft: #d6efd9; --accent-fill: rgb(0 107 29 / .12);
+    --good: #006b1d; --warn: #9a5b00; --bar: #a9c2a8;
+    --glow: none;
+    --shadow: 0 6px 24px rgb(10 36 16 / .18);
+    --k-input: #0077a8; --k-cw: #b06d00; --k-cr: #7aa882; --k-out: #00801f;
+    --c1: #00801f; --c2: #0077a8; --c3: #b06d00; --c4: #3fae5a; --c5: #004d12; --c6: #6b8a00; --c7: #13836a; --c8: #6a7f6c;
+    --tree-label: #ffffff;
+    --heat-0: #e4ece0; --heat-1: #a8d8ad; --heat-2: #3a9e50; --heat-3: #00561a;
+    --rain: #006b1d;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--fg);
-         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+         font: 15px/1.45 var(--sans); }
   main { max-width: 1100px; margin: 0 auto; padding: 12px 16px 40px; }
   header { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;
            padding: 6px 0 12px; }
-  h1 { margin: 0; font-size: 1.35rem; letter-spacing: .02em; }
-  h1 span { color: var(--accent); }
-  h2 { font-size: 1rem; margin: 0; }
+  h1, h2, .slide h3, .kicker, .story-nav .count { font-family: var(--mono); }
+  h1 { margin: 0; font-size: 1.3rem; letter-spacing: .04em; }
+  h1 span { color: var(--accent); text-shadow: var(--glow); }
+  h2 { font-size: .95rem; margin: 0; font-weight: 600; }
   button { font: inherit; touch-action: manipulation; }
   button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--card); }
   .seg button { border: 0; background: none; color: var(--fg); padding: 7px 10px; font-size: .9rem; cursor: pointer; min-height: 36px; }
-  .seg button[aria-pressed="true"] { background: var(--accent); color: #111; }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
   .seg.small button { padding: 4px 9px; font-size: .8rem; min-height: 30px; }
   .icon-btn, .btn { border: 1px solid var(--line); background: var(--card); color: var(--fg); border-radius: 9px;
               min-width: 36px; min-height: 36px; cursor: pointer; font-size: .92rem; padding: 0 10px; }
-  .btn.primary { background: var(--accent); border-color: var(--accent); color: #111; font-weight: 600; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
   .btn:disabled { opacity: .4; cursor: default; }
   .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; scroll-margin-top: 12px; min-width: 0; }
   .card-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 8px; }
   .kpi .label { color: var(--muted); font-size: .8rem; display: flex; align-items: center; gap: 6px; }
-  .kpi .value { font-size: 1.35rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .kpi .value { font: 600 1.25rem/1.3 var(--mono); font-variant-numeric: tabular-nums; color: var(--accent); text-shadow: var(--glow); }
   .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
   .grid { display: grid; grid-template-columns: 1fr; gap: 12px; margin-bottom: 12px; }
   @media (min-width: 860px) { .grid { grid-template-columns: 1fr 1fr; } .wide { grid-column: 1 / -1; } }
@@ -54,7 +81,7 @@
   #ec-cal { height: 190px; }
   .muted { color: var(--muted); font-size: .82rem; }
   .table-wrap { overflow-x: auto; }
-  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: .88rem; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: .82rem; font-family: var(--mono); }
   th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
   th:first-child, td:first-child { text-align: left; position: sticky; left: 0; background: var(--card); }
   th { color: var(--muted); font-weight: 600; }
@@ -69,7 +96,11 @@
   .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
   /* --- intro story --- */
-  #intro { margin-bottom: 16px; scroll-margin-top: 12px; }
+  #intro { margin-bottom: 16px; scroll-margin-top: 12px; position: relative; isolation: isolate; }
+  #intro > :not(canvas) { position: relative; z-index: 1; }
+  /* "Digital rain" behind the intro: dark theme only, off for reduced motion, off when not seen. */
+  #rain { position: absolute; inset: -6px; width: calc(100% + 12px); height: calc(100% + 12px); z-index: 0;
+          pointer-events: none; opacity: .32; border-radius: 18px; }
   #intro[hidden] { display: none; }
   .story-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
   .markers { display: flex; gap: 4px; flex: 1; }
@@ -82,7 +113,7 @@
   .track::-webkit-scrollbar { display: none; }
   @media (prefers-reduced-motion: no-preference) { .track { scroll-behavior: smooth; } }
   .slide { flex: 0 0 100%; scroll-snap-align: center; scroll-snap-stop: always; padding: 0 1px; }
-  .slide-in { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px 18px 16px; height: 100%;
+  .slide-in { background: color-mix(in srgb, var(--card) 90%, transparent); border: 1px solid var(--line); border-radius: 16px; padding: 18px 18px 16px; height: 100%;
               display: grid; gap: 14px; align-content: start; }
   @media (min-width: 760px) { .slide-in { grid-template-columns: 1.25fr 1fr; align-items: center; padding: 24px 28px; min-height: 250px; } }
   .kicker { color: var(--accent); font-size: .78rem; font-weight: 650; text-transform: uppercase; letter-spacing: .06em; margin: 0 0 6px; }
@@ -90,13 +121,13 @@
   @media (min-width: 760px) { .slide h3 { font-size: 1.6rem; } }
   .slide p.detail { color: var(--muted); margin: 0 0 14px; font-size: .92rem; text-wrap: pretty; }
   .fig { background: var(--bg); border-radius: 12px; padding: 12px 14px; }
-  .fig .big { font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--accent); line-height: 1.1; margin-bottom: 8px; }
+  .fig .big { font: 700 2rem/1.1 var(--mono); font-variant-numeric: tabular-nums; color: var(--accent); margin-bottom: 8px; text-shadow: var(--glow); }
   .fig svg { display: block; width: 100%; height: 64px; }
   .fig .axis { display: flex; justify-content: space-between; color: var(--muted); font-size: .72rem; margin-top: 2px; }
   .hbar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin-top: 8px; font-size: .82rem; }
   .hbar .row { display: flex; justify-content: space-between; gap: 8px; }
   .hbar .row span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .hbar .row span:last-child { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .hbar .row span:last-child { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .hbar .t { height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; }
   .hbar .t i { display: block; height: 100%; border-radius: 5px; background: var(--bar); min-width: 2px; }
   .hbar.hl .t i { background: var(--accent); }
@@ -130,6 +161,7 @@
   </header>
 
   <section id="intro" hidden aria-roledescription="karuzela" aria-label="Co warto zauważyć">
+    <canvas id="rain" aria-hidden="true"></canvas>
     <div class="story-top">
       <nav class="markers" id="markers" aria-label="Wybierz ciekawostkę"></nav>
       <button class="btn" id="skip">Pomiń</button>
@@ -185,7 +217,7 @@ const KINDS = [
   ["cache_read", "Odczyt cache", "--k-cr"], ["output", "Wyjście", "--k-out"],
 ];
 const SPLIT_NAME = { provider: "dostawca", model: "model", source: "źródło", machine: "maszyna" };
-const PALETTE = ["#5b8def", "#e0a03a", "#3fb889", "#d4558f", "#8f74e8", "#2bb0c8", "#b8a640", "#e06a4a", "#8a97ab", "#6aaa52"];
+let PALETTE = [];  // categorical colours, read from the --c1..--c8 tokens by theme()
 const state = { period: "7", grain: "day", split: "provider", filter: null, data: null, all: null,
                 calMetric: "cost", kindsScale: "linear", sankeyMetric: "cost" };
 const E = {};  // ECharts instances by element id
@@ -260,16 +292,19 @@ function ec(id, onResize) {
   return E[id];
 }
 function theme() {
+  PALETTE = [1, 2, 3, 4, 5, 6, 7, 8].map(i => css(`--c${i}`));
   return { fg: css("--fg"), muted: css("--muted"), line: css("--line"), card: css("--card"), cell: css("--cell"),
-           bg: css("--bg"), accent: css("--accent"), bar: css("--bar") };
+           bg: css("--bg"), accent: css("--accent"), bar: css("--bar"), fill: css("--accent-fill"),
+           shadow: css("--shadow"), treeLabel: css("--tree-label"), mono: css("--mono"),
+           heat: [0, 1, 2, 3].map(i => css(`--heat-${i}`)) };
 }
 function base(t) {
   const dur = reduceMotion() ? 0 : 400;
   return {
     backgroundColor: "transparent", animationDuration: dur, animationDurationUpdate: Math.min(dur, 250),
-    textStyle: { fontFamily: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif", color: t.muted },
-    tooltip: { backgroundColor: t.card, borderColor: t.line, borderWidth: 1, textStyle: { color: t.fg, fontSize: 12 },
-               confine: true, extraCssText: "box-shadow: 0 6px 24px rgba(0,0,0,.35); border-radius: 10px;" },
+    textStyle: { fontFamily: t.mono, color: t.muted },
+    tooltip: { backgroundColor: t.card, borderColor: t.line, borderWidth: 1, textStyle: { color: t.fg, fontSize: 12, fontFamily: t.mono },
+               confine: true, extraCssText: `box-shadow: ${t.shadow}; border-radius: 10px;` },
   };
 }
 const tipRow = (color, name, value) =>
@@ -277,7 +312,7 @@ const tipRow = (color, name, value) =>
 function zoomers(t) {
   return [
     { type: "inside", zoomOnMouseWheel: "ctrl", moveOnMouseWheel: false, moveOnMouseMove: true, preventDefaultMouseMove: false },
-    { type: "slider", height: 18, bottom: 6, borderColor: t.line, fillerColor: "rgba(224,180,74,.15)",
+    { type: "slider", height: 18, bottom: 6, borderColor: t.line, fillerColor: t.fill,
       dataBackground: { lineStyle: { color: t.muted }, areaStyle: { color: t.line } }, textStyle: { color: t.muted, fontSize: 10 },
       handleStyle: { color: t.accent, borderColor: t.accent }, moveHandleStyle: { color: t.accent }, labelFormatter: "" },
   ];
@@ -322,7 +357,7 @@ function renderCalendar() {
     } },
     visualMap: { type: "continuous", min: 0, max, orient: "horizontal", left: "center", bottom: 0, itemHeight: 120, itemWidth: 10,
                  calculable: false, text: ["więcej", "mniej"], textStyle: { color: t.muted, fontSize: 10 },
-                 inRange: { color: [t.cell, t.accent] }, formatter: (v) => fmt(v) },
+                 inRange: { color: t.heat }, formatter: (v) => fmt(v) },
     calendar: { range: [start, end], top: 22, left: 34, right: 8, cellSize: [cell, cell],
                 splitLine: { show: false }, itemStyle: { color: t.cell, borderColor: t.card, borderWidth: 2 },
                 yearLabel: { show: false }, monthLabel: { nameMap: MONTHS, color: t.muted, fontSize: 10 },
@@ -458,9 +493,9 @@ function renderTreemap(rows, t) {
     series: [{
       type: "treemap", data, left: 0, right: 0, top: 0, bottom: 26, roam: false, nodeClick: "zoomToNode",
       breadcrumb: { bottom: 0, height: 20, itemStyle: { color: t.cell, borderColor: t.line, textStyle: { color: t.fg } } },
-      label: { show: true, color: "#fff", fontSize: 11, lineHeight: 15, overflow: "truncate",
+      label: { show: true, color: t.treeLabel, fontSize: 11, lineHeight: 15, overflow: "truncate",
                formatter: (p) => `${p.name}\n${fmtUsd(p.value * 1e6)}` },
-      upperLabel: { show: true, height: 20, color: "#fff", fontSize: 11, overflow: "truncate",
+      upperLabel: { show: true, height: 20, color: t.treeLabel, fontSize: 11, overflow: "truncate",
                     formatter: (p) => `${p.name} · ${fmtUsd(p.value * 1e6)}` },
       levels: [
         { itemStyle: { borderColor: t.card, borderWidth: 0, gapWidth: 3 }, upperLabel: { show: false } },
@@ -526,7 +561,15 @@ async function getJson(url) {
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
   return res.json();
 }
-async function refresh() { state.data = await getJson(`api/usage?days=${state.period}`); render(); }
+// Only the answer to the LATEST period request is drawn: on a slow network a late answer for a
+// period chosen earlier must not overwrite the one chosen after it (harness case C8).
+let refreshSeq = 0;
+async function refresh() {
+  const mine = ++refreshSeq;
+  const data = await getJson(`api/usage?days=${state.period}`);
+  if (mine !== refreshSeq) return;
+  state.data = data; render();
+}
 async function refreshAll() { state.all = await getJson("api/usage?days=all"); renderCalendar(); }
 async function loadStatus() {
   try {
@@ -559,9 +602,10 @@ document.getElementById("filter-clear").addEventListener("click", () => { state.
 document.documentElement.dataset.theme = load("andvari.theme") === "light" ? "light" : "dark";
 document.getElementById("theme").addEventListener("click", () => {
   const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-  document.documentElement.dataset.theme = next; store("andvari.theme", next); renderAll();
+  document.documentElement.dataset.theme = next; store("andvari.theme", next); renderAll(); rainSync();
 });
 document.addEventListener("visibilitychange", () => {
+  rainSync();
   if (!document.hidden) Promise.all([refresh(), refreshAll()]).then(loadStatus).catch(showError);
 });
 
@@ -664,7 +708,9 @@ document.addEventListener("keydown", (e) => {
   const r = intro.getBoundingClientRect();
   if (r.bottom < 0 || r.top > innerHeight) return;  // the story is not on screen
   if (e.key === "ArrowRight") { e.preventDefault(); nextBtn.click(); }
-  else if (e.key === "ArrowLeft") { e.preventDefault(); if (!prevBtn.disabled) prevBtn.click(); }
+  // From the card the story is moving to, not from the button state: that updates only when the
+  // scroll settles, and a quick Right-Left was lost (harness case I2).
+  else if (e.key === "ArrowLeft") { e.preventDefault(); goTo((story.pending ?? currentSlide()) - 1); }
   else if (e.key === "Escape") closeIntro();
 });
 
@@ -672,12 +718,16 @@ function openIntro() {
   if (!story.items.length) return;
   intro.hidden = false;
   document.getElementById("replay").hidden = true;
-  track.scrollTo({ left: 0, behavior: "auto" });
-  story.settled = 0; syncStory(0);
+  // "instant", not "auto": "auto" takes the CSS smooth scroll, and the page scroll that follows a
+  // replay cut it short, so the story reopened halfway back (harness case I2).
+  track.scrollTo({ left: 0, behavior: "instant" });
+  story.pending = null; story.settled = 0; syncStory(0);
+  rainSync();
   if (story.today) store("andvari.introSeen", story.today);
 }
 function closeIntro() {
   intro.hidden = true;
+  rainSync();
   document.getElementById("replay").hidden = !story.items.length;
   document.getElementById("card-calendar").scrollIntoView({ behavior: scrollMode(), block: "start" });
 }
@@ -703,13 +753,14 @@ async function showMe(it) {
   setTimeout(() => card.classList.remove("flash"), 2200);
   setTimeout(() => pointAt(f), reduceMotion() ? 50 : 500);
 }
+// A chart that has no data yet (a tap before the usage answer came) is not pointed at (harness C9).
 function pointAt(f) {
   if (f.chart === "calendar" && f.day && E["ec-cal"] && state.all) {
     const opt = E["ec-cal"].getOption(); const data = opt.series[0].data;
     const i = data.findIndex(x => x[0] === f.day);
     if (i >= 0) { E["ec-cal"].dispatchAction({ type: "highlight", seriesIndex: 0, dataIndex: i });
                   E["ec-cal"].dispatchAction({ type: "showTip", seriesIndex: 0, dataIndex: i }); }
-  } else if ((f.chart === "cost" || f.chart === "kinds") && state.data) {
+  } else if ((f.chart === "cost" || f.chart === "kinds") && state.data && E[f.chart === "cost" ? "ec-cost" : "ec-kinds"]) {
     const ch = E[f.chart === "cost" ? "ec-cost" : "ec-kinds"];
     const keys = bucketKeys(state.data.start, state.data.end);
     if (f.day) {
@@ -722,7 +773,7 @@ function pointAt(f) {
       ch.dispatchAction({ type: "showTip", seriesIndex: 0, dataIndex: keys.length - 1 });
     }
     if (f.name && f.chart === "cost") ch.dispatchAction({ type: "highlight", seriesName: f.name });
-  } else if (f.chart === "treemap" && f.name) {
+  } else if (f.chart === "treemap" && f.name && E["ec-treemap"]) {
     E["ec-treemap"].dispatchAction({ type: "highlight", seriesIndex: 0, name: f.name });
     E["ec-treemap"].dispatchAction({ type: "showTip", seriesIndex: 0, name: f.name });
   }
@@ -738,6 +789,53 @@ async function loadInsights() {
     else openIntro();
   } catch (e) {}
 }
+
+// --- digital rain behind the intro ---------------------------------------------------
+// Runs only while it can be seen: intro open and on screen, tab visible, dark theme, and no
+// reduced-motion preference. About 12 frames a second. Otherwise no frame is scheduled at all.
+const rain = { running: false, raf: 0, last: 0, drops: [], onScreen: true, cell: 16 };
+const rainCanvas = document.getElementById("rain");
+const RAIN_CHARS = "ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉ0123456789ｦｧｨｩｪ";
+function rainWanted() {
+  return !intro.hidden && !document.hidden && rain.onScreen && !reduceMotion()
+    && document.documentElement.dataset.theme === "dark";
+}
+function rainSize() {
+  const dpr = Math.min(2, devicePixelRatio || 1), w = rainCanvas.clientWidth, h = rainCanvas.clientHeight;
+  rainCanvas.width = Math.round(w * dpr); rainCanvas.height = Math.round(h * dpr);
+  rainCanvas.getContext("2d").setTransform(dpr, 0, 0, dpr, 0, 0);
+  const cols = Math.ceil(w / rain.cell);
+  rain.drops = Array.from({ length: cols }, (_, i) => rain.drops[i] ?? Math.random() * -h / rain.cell);
+}
+function rainFrame(t) {
+  rain.raf = requestAnimationFrame(rainFrame);
+  if (t - rain.last < 80) return;
+  rain.last = t;
+  const g = rainCanvas.getContext("2d"), w = rainCanvas.clientWidth, h = rainCanvas.clientHeight;
+  g.globalCompositeOperation = "destination-out";
+  g.fillStyle = "rgba(0,0,0,.14)"; g.fillRect(0, 0, w, h);  // fade the trails, keep transparency
+  g.globalCompositeOperation = "source-over";
+  g.fillStyle = css("--rain"); g.font = `${rain.cell - 2}px ${css("--mono")}`;
+  rain.drops.forEach((y, i) => {
+    g.fillText(RAIN_CHARS[(Math.random() * RAIN_CHARS.length) | 0], i * rain.cell, y * rain.cell);
+    rain.drops[i] = y * rain.cell > h && Math.random() > 0.96 ? 0 : y + 1;
+  });
+}
+function rainSync() {
+  const want = rainWanted();
+  if (want && !rain.running) { rain.running = true; rainSize(); rain.raf = requestAnimationFrame(rainFrame); }
+  else if (!want && rain.running) {
+    rain.running = false; cancelAnimationFrame(rain.raf);
+    rainCanvas.getContext("2d").clearRect(0, 0, rainCanvas.width, rainCanvas.height);
+  }
+}
+new IntersectionObserver((es) => { rain.onScreen = es[es.length - 1].isIntersecting; rainSync(); }).observe(intro);
+new ResizeObserver(() => { if (rain.running) rainSize(); }).observe(intro);
+matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", rainSync);
+
+// ECharts measures text when it draws. A chart drawn before the web font arrived keeps the
+// fallback's widths (legend labels overlapped), so draw once more when the fonts are ready.
+document.fonts?.ready.then(() => { if (state.data && state.all) renderAll(); });
 
 if (!window.echarts) showError(new Error("Nie udało się wczytać ECharts (cdn.jsdelivr.net)."));
 loadInsights();
