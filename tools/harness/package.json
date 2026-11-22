@@ -1,0 +1,8 @@
+{
+  "name": "andvari-harness",
+  "private": true,
+  "type": "module",
+  "description": "Andvari's browser harness: the real page in Chromium against the real FastAPI app on a synthetic ledger.",
+  "scripts": { "test": "node harness.mjs" },
+  "dependencies": { "echarts": "6.1.0", "playwright": "1.60.0" }
+}

@@ -29,3 +29,7 @@ model. Start with `README.md` (how to run, decisions) and `docs/design.md` (desi
 - Frozen-price rule: past rows keep their cost unless tokens change; today and yesterday are
   always refreshed. Tests cover it.
 - Usage data is personal: never publish it to Kvasir or any public page.
+- Page changes: run the browser harness (`tools/harness/`, `node harness.mjs`; in the lab first
+  `source ~/tools/chromium-deps/env.sh`), also with `--slow 4 --latency 1500`. A new path on the
+  page gets a row in `docs/frontend-test-cases.md` and a case in `tools/harness/cases/`. Colours
+  are tokens in `web/index.html` `:root`; keep text pairs at WCAG AA (case C4 measures them).

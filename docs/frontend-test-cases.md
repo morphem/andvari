@@ -1,0 +1,74 @@
+# Frontend test cases
+
+The human spec of every browser case. The harness in [`tools/harness/`](../tools/harness/) runs
+them: the real page in Chromium against the real FastAPI app on a synthetic ledger
+(`tools/harness/server/fixture.py`), never the owner's database. One file per case in
+`tools/harness/cases/`.
+
+- **Run:** `node tools/harness/harness.mjs [ids | tag:… | --failed]` (see the harness README).
+- **Devices:** each case runs on the **phone** profile (Playwright's `Pixel 7` descriptor:
+  412×839, DPR 2.625, touch, Android Chrome user agent) and on the **desktop** profile (1280×900),
+  unless its row says otherwise.
+- **Every case also fails when:** the page throws or logs a console error, a request to the app
+  answers ≥ 400, or the page reaches for anything outside the box (only the app, ECharts 6.1.0
+  and Google Fonts are served, both from local copies).
+- **Wait for conditions, not for time.** Every case passes under `--slow 4 --latency 1500`
+  (CPU 4× slower, every `/api/` answer 1.5 s late). A case that needs a fixed pause is wrong.
+- **Extend:** describe the path here first, then add `tools/harness/cases/<id>-<slug>.mjs`.
+
+## The synthetic ledger
+
+About five months of history ending today (Europe/Warsaw), written through `ingest.upsert`:
+two machines (`lab-host`, `mini-pc`), three sources (claude, codex, opencode), nine models.
+Stories: a record day 3 days ago (claude-opus-5-5 ×7), a new model 4 days ago (`gpt-6.3-sol`),
+a model quiet for 20 days (`gemini-3-pro`, the filter insight), unpriced rows
+(`gpt-6.2-astra`), days off, and the seeded plans. The `empty` dataset has the plans only.
+
+## Intro (insight story)
+
+| ID | Path | Expected |
+|----|------|----------|
+| **I1** | Open the page, first visit today | The intro is open with one slide per `/api/insights` item, in the API's order (score, highest first); one marker per slide; counter `1 / n`, kicker `Ciekawostka 1 z n`; no replay button. |
+| **I2** | `Dalej →` / `←` through every card; the last card; replay; arrow keys (desktop) | Each press moves one card; the marker, the counter and the back button follow. The last card says `Do wykresów ↓` and closes the intro; `▶ Przegląd` reopens it **at card 1**. On desktop ArrowRight / ArrowLeft move (also in quick succession) and Escape closes. |
+| **I3** | Swipe the track with a finger (phone only) | A left swipe shows the next card (one card per swipe), a right swipe goes back; marker, counter and the `done` markers follow. |
+| **I4** | Tap a progress marker | It jumps to that card; exactly the markers before it are `done`; one is current. Marker 1 returns to the start and disables `←`. |
+| **I5** | `Pokaż mi` on every insight in turn | The period, grain and split buttons show the insight's focus; the drawn data is the API's for that period; the target chart is on screen and holds data; a filter insight shows the chip with its value and draws only its rows; no filter is left over from the previous insight; a calendar insight points the tooltip at its day; the chip `✕` clears the filter. |
+| **I6** | `Pomiń`, reload, `▶ Przegląd` | `Pomiń` closes the intro and moves to the charts; `localStorage["andvari.introSeen"]` = today; after a reload the intro stays closed and the replay button shows; the replay opens it at card 1, on screen. |
+| **I7** | Seen on another day (phone only) | The intro opens again. |
+
+## Charts
+
+| ID | Path | Expected |
+|----|------|----------|
+| **C1** | Load, skip the intro | All six ECharts instances (calendar, cost, token kinds, Sankey, treemap, plans) hold non-zero series data on a real canvas; five KPIs; the cache-read and value KPIs and the table total equal the API totals; one table row per provider. |
+| **C2** | Period `30 dni`, `Wszystko`, `7 dni`; `Tygodnie` on all | Each period loads the API's period (start day); one axis bucket per day; the value KPI equals the API total; the choice is remembered. `Wszystko` starts on the ledger's first day; weeks give one bucket per Monday. |
+| **C3** | Token kinds `Log`, back to `Liniowa` | Log: a log axis and four separate lines, each with data. Linear: one stack. |
+| **C4** | Theme toggle; reload | Dark by default (near-black background), light after the toggle (paper background), remembered after a reload. In both themes every text token pair has contrast ≥ 4.5 (WCAG AA): fg, muted and accent on bg and card, on-accent on accent. Every chart is redrawn with data. |
+| **C5** | Intro, charts, each split on 30 days and all, the light theme | No horizontal page scroll anywhere (`scrollWidth ≤ clientWidth`). |
+| **C6** | The empty dataset | No insights: no intro and no replay button; the token KPIs show 0; all six charts exist; no error message; the periods and the theme still work. |
+| **C7** | Click every segmented control button in turn | Each button becomes pressed; a period button loads its data; after every click every chart still holds data. |
+| **C8** | `30 dni` with its answer held, then `Wszystko`; then the held answer arrives | The page ends on `Wszystko` with all history: a late answer for an older choice is dropped. |
+| **C9** | `Pokaż mi` (treemap insight) while the usage answers are held | No error; when the data arrives the treemap is drawn. |
+
+## Theme decoration
+
+| ID | Path | Expected |
+|----|------|----------|
+| **R1** | Open the intro (dark); hide the tab; show it; `Pomiń`; light theme + replay; dark again | The digital rain runs only while the intro is open, on screen, in a visible tab and in the dark theme; otherwise no animation frame is scheduled. |
+| **R2** | `prefers-reduced-motion: reduce` | The rain never starts; the cards still move. |
+
+## Findings
+
+What the harness found on its first runs (2026-11-22), all fixed in v0.5.0:
+
+- **C8:** a late answer for a period chosen earlier overwrote the period chosen after it (the
+  buttons said `Wszystko`, the charts showed 30 days). `refresh()` now draws only the latest request.
+- **C9:** `Pokaż mi` tapped before the usage data arrived threw `TypeError` in `pointAt`
+  (no treemap instance yet).
+- **I2:** `▶ Przegląd` after the last card reopened the story halfway back: `scrollTo({behavior:
+  "auto"})` takes the CSS smooth scroll, and the page scroll cut it short. Now `"instant"`.
+- **I2:** ArrowRight then ArrowLeft in quick succession lost the Left (the handler read the back
+  button, which updates only when the scroll settles).
+- **C4:** the old light theme's accent text had contrast 3.6 (below AA).
+- **Screenshots:** ECharts measured legend text before the web font loaded, so the legend labels
+  overlapped; the charts redraw once `document.fonts` is ready.

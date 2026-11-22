@@ -2,3 +2,6 @@ __pycache__/
 .venv/
 .pytest_cache/
 *.sqlite
+tools/harness/node_modules/
+tools/harness/out/
+tools/harness/.cache/

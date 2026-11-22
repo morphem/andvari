@@ -1,0 +1,105 @@
+"""The synthetic ledger the harness runs on. Never the owner's real database.
+
+Built relative to today (Europe/Warsaw), through Andvari's own write path
+(`ingest.upsert`), so provider, billing mode and the frozen-price rule are the
+real ones. Deterministic: a fixed seed, so two builds on the same day are equal.
+
+What it holds (the stories the cases rely on):
+- about five months of history on two machines (`lab-host`, `mini-pc`);
+- three sources (claude, codex, opencode) and seven models;
+- a record day 3 days ago, driven by claude-opus-5-5;
+- a new model last week: gpt-6.3-sol, first used 4 days ago;
+- a model that went quiet: gemini-3-pro, last used 20 days ago (a filter insight);
+- some unpriced rows (gpt-6.2-astra, cost NULL);
+- days with no use at all;
+- the plans that `db.connect` seeds (Claude Pro, ChatGPT Plus, OpenCode Go).
+"""
+
+import datetime as dt
+import random
+import sqlite3
+
+from andvari import db
+from andvari.ingest import Row, upsert
+
+HISTORY_DAYS = 150
+RECORD_AGO = 3
+NEW_MODEL, NEW_MODEL_AGO = "gpt-6.3-sol", 4
+QUIET_MODEL, QUIET_AGO = "gemini-3-pro", 20
+
+# model -> (source, list price per 1M tokens in USD: input, cache write, cache read, output)
+MODELS = {
+    "claude-opus-5-5": ("claude", (5, 6.25, 0.5, 25)),
+    "claude-sonnet-5-5": ("claude", (3, 3.75, 0.3, 15)),
+    "claude-haiku-5": ("claude", (1, 1.25, 0.1, 5)),
+    "gpt-6.1-terra": ("codex", (1.25, 0, 0.125, 10)),
+    "gpt-6.2-sol": ("codex", (2, 0, 0.2, 16)),
+    "gpt-6.2-astra": ("codex", None),  # never priced: NULL cost
+    NEW_MODEL: ("codex", (2.5, 0, 0.25, 20)),
+    "glm-5.3": ("opencode", (0.6, 0, 0.11, 2.2)),
+    QUIET_MODEL: ("opencode", (2, 0, 0.2, 12)),
+}
+
+
+def _active(model: str, ago: int, machine: str) -> bool:
+    """Which model runs on which day (ago = days before today)."""
+    if machine == "mini-pc":
+        return model in ("claude-opus-5-5", "glm-5.3") and ago <= 100
+    return {
+        "gpt-6.1-terra": 30 <= ago <= HISTORY_DAYS,
+        "gpt-6.2-sol": ago <= 60,
+        "gpt-6.2-astra": ago <= 25,
+        NEW_MODEL: ago <= NEW_MODEL_AGO,
+        "glm-5.3": ago <= 90,
+        QUIET_MODEL: QUIET_AGO <= ago <= 120,
+    }.get(model, True)
+
+
+def _row(rng: random.Random, day: str, model: str, scale: float) -> Row:
+    source, price = MODELS[model]
+    cache_read = int(rng.uniform(8e6, 30e6) * scale)
+    cache_write = int(cache_read * rng.uniform(0.04, 0.09)) if source == "claude" else 0
+    fresh = int(rng.uniform(20e3, 400e3) * scale)
+    output = int(rng.uniform(80e3, 400e3) * scale)
+    reasoning = int(output * rng.uniform(0.1, 0.4)) if source == "codex" else None
+    cost = None
+    if price:
+        p_in, p_cw, p_cr, p_out = price  # USD per 1M tokens = micro-USD per token
+        cost = round(fresh * p_in + cache_write * p_cw + cache_read * p_cr + output * p_out)
+    return Row(day, source, model, fresh, cache_write, cache_read, output, reasoning, cost)
+
+
+def build(path: str, today: dt.date, empty: bool = False) -> dict:
+    """Write the synthetic ledger to `path` and say what it holds."""
+    conn = db.connect(path)
+    if not empty:
+        rng = random.Random(4195)
+        for machine in ("lab-host", "mini-pc"):
+            rows = []
+            for ago in range(HISTORY_DAYS, -1, -1):
+                day = today - dt.timedelta(days=ago)
+                if ago > 1 and rng.random() < 0.12:  # a day off
+                    continue
+                trend = 0.4 + 0.6 * (HISTORY_DAYS - ago) / HISTORY_DAYS
+                weekend = 0.5 if day.weekday() >= 5 else 1.0
+                for model in MODELS:
+                    if not _active(model, ago, machine):
+                        continue
+                    scale = trend * weekend * (0.35 if machine == "mini-pc" else 1.0)
+                    if model == "claude-haiku-5":
+                        scale *= 0.3
+                    if model == "claude-opus-5-5" and ago == RECORD_AGO and machine == "lab-host":
+                        scale *= 7  # the record day
+                    rows.append(_row(rng, day.isoformat(), model, scale))
+            upsert(conn, rows, today, machine, "krzysztof")
+    summary = _summary(conn, today)
+    conn.close()
+    return summary
+
+
+def _summary(conn: sqlite3.Connection, today: dt.date) -> dict:
+    one = conn.execute("SELECT COUNT(*), MIN(day), MAX(day) FROM usage_daily").fetchone()
+    return {"rows": one[0], "first_day": one[1], "last_day": one[2], "today": today.isoformat(),
+            "record_day": (today - dt.timedelta(days=RECORD_AGO)).isoformat(),
+            "new_model": NEW_MODEL, "quiet_model": QUIET_MODEL,
+            "plans": conn.execute("SELECT COUNT(*) FROM plan").fetchone()[0]}

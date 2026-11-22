@@ -4,6 +4,15 @@ on:
   push:
     branches: [main, master, "claude/**"]
   pull_request:
+  schedule:
+    # Every browser case, weekly (Sunday night).
+    - cron: "23 4 * * 0"
+  workflow_dispatch:
+    inputs:
+      cases:
+        description: "Harness selection (empty = every case; e.g. tag:smoke, I5 C*)"
+        required: false
+        default: ""
 
 jobs:
   test:
@@ -18,3 +27,44 @@ jobs:
       - name: Unraid template is valid XML
         # Invalid XML (for example "--" inside a comment) makes update_container a silent no-op.
         run: python3 -c "import xml.dom.minidom as m; m.parse('unraid/my-andvari.xml')"
+
+  # The browser harness: the real page in Chromium against the real app on a synthetic ledger
+  # (tools/harness/README.md). A push runs the smoke set; the weekly run and a dispatch run it all.
+  harness:
+    needs: test
+    # Pinned, not ubuntu-latest: that label moved to Ubuntu 26.04 on 2026-10-19, and the locked
+    # Playwright (1.60) has no browser packages for it. To move: bump Playwright (1.64+ knows
+    # 26.04), run every case locally, then change this line.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync
+        timeout-minutes: 5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: tools/harness/package-lock.json
+      - run: npm ci
+        timeout-minutes: 5
+        working-directory: tools/harness
+      - run: npx playwright install --with-deps chromium
+        timeout-minutes: 10
+        working-directory: tools/harness
+      - name: Run the harness
+        timeout-minutes: 20
+        working-directory: tools/harness
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ]; then SEL=""
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then SEL="${{ github.event.inputs.cases }}"
+          else SEL="tag:smoke"; fi
+          node harness.mjs $SEL --workers 2
+      - name: Keep the report and screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: harness-run
+          path: tools/harness/out/runs/
+          retention-days: 7
