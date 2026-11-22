@@ -70,7 +70,9 @@ port; SWAG answers 404 for this path. Body:
   null = no price. Up to 10 000 rows per call.
 - Answers `{"inserted", "updated", "unchanged", "frozen"}`; 401 bad key; 409 when `machine` is a
   space the server reads itself; 422 bad row; 503 no key on the server.
-- No client exists yet (Huginn, Brokkr, mini-pc later).
+- Clients: `tools/import-x1.sh` (the mini PC mini-pc, machine `mini-pc`; a fallback machine, run
+  it by hand after a session there — it skips Claude messages already in the lab logs). Huginn
+  and Brokkr later.
 
 ## How to run
 
