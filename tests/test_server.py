@@ -83,3 +83,11 @@ def test_ingest_validates_rows(client):
 def test_page_is_served(client):
     r = client.get("/")
     assert r.status_code == 200 and "<html" in r.text
+
+
+def test_insights_endpoint(client):
+    data = client.get("/api/insights").json()
+    assert data["today"] == "2026-11-21"
+    assert data["insights"], "the fixture data gives at least one insight"
+    for i in data["insights"]:
+        assert {"id", "headline", "detail", "figure", "focus", "score"} <= set(i)

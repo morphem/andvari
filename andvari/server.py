@@ -19,7 +19,7 @@ from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
-from . import db, ingest, queries, report
+from . import db, ingest, insights, queries, report
 
 log = logging.getLogger("andvari")
 WEB_DIR = Path(os.environ.get("ANDVARI_WEB_DIR") or Path(__file__).parent.parent / "web")
@@ -145,6 +145,17 @@ def text_report(days: str = "7", week: bool = False):
     try:
         start, end = _period(days, week, conn)
         return report.render(conn, start, end)
+    finally:
+        conn.close()
+
+
+@app.get("/api/insights")
+def get_insights():
+    """Ranked facts for the page intro (Polish text), computed from the DB."""
+    conn = db.connect()
+    try:
+        t = today()
+        return {"today": t.isoformat(), "insights": insights.insights(conn, t)}
     finally:
         conn.close()
 

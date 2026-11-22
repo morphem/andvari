@@ -48,6 +48,10 @@ Server (`andvari/server.py`):
 - `GET /api/usage?days=7|30|all` or `?week=true`: daily rows (day, source, provider, model),
   totals and the subscription block (value at API price vs pro-rated plan fee).
 - `GET /api/report?…`: the same text as `andvari report`.
+- `GET /api/insights`: 5–7 ranked facts for the page intro (`andvari/insights.py`):
+  headline and detail in Polish, a small figure, and a `focus` (period, grain, split, chart,
+  optional day and filter) that the page applies on "Pokaż mi". Deterministic rules on the
+  database, no LLM call. The cache saving is an estimate (see the module docstring).
 - `GET /api/health`.
 
 ### Ingest API

@@ -56,6 +56,22 @@ the plan fee pro-rated to the period next to it.
 **Database: SQLite.** A few hundred rows a year at daily grain; DuckDB can open the same file
 for heavy analysis. No Postgres, Timescale, Influx or ClickHouse.
 
+## Page intro (2026-11-22)
+
+The owner did not know what to look at on the page. On the first open each day, the page shows
+a story of 5–7 insights before the charts (swipe on a phone, buttons or arrow keys on a
+desktop). Each insight comes from a rule in `andvari/insights.py` on the daily rows: this week
+vs the same weekdays of last week, the record day (all time and this month) and its driver,
+model share of value, cache share and estimated saving, plan value vs fee this month, a new
+source, new models, a model that stopped, and the machine split. A rule with no data returns
+nothing. Rules rank by a fixed score. Daily grain means no hour, weekday-of-use or streak facts.
+
+The cache saving needs a fresh-input price per model. ccusage stores one cost per row; a
+per-kind regression on daily rows is not stable (Claude's fresh input is tiny; Codex splits
+one daily cost over its models). So the price level per model comes from the ccusage costs and
+the kind ratios (cache read = 10% of input, and so on) come from a small table. The page says
+it is an estimate.
+
 ## Next steps
 
 1. **Oskar's usage** (per person; record only counts, never prompt text). Decide where the

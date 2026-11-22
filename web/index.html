@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="pl">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -10,19 +10,19 @@
 <style>
   :root {
     --bg: #f6f5f1; --card: #ffffff; --fg: #1d1c19; --muted: #6b675e; --line: #e4e1d8;
-    --accent: #a8781a; --good: #2f7d4f; --warn: #b4532a;
+    --accent: #a8781a; --accent-soft: #f3e7c8; --good: #2f7d4f; --warn: #b4532a; --bar: #c9c4b6;
     --k-input: #3b6fd8; --k-cw: #d48a1f; --k-cr: #8a8fa3; --k-out: #2f9e6e;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
       --bg: #121210; --card: #1c1b18; --fg: #ece9e1; --muted: #9a958a; --line: #2e2c27;
-      --accent: #e0b44a; --good: #5cc28a; --warn: #e5825a;
+      --accent: #e0b44a; --accent-soft: #3a311b; --good: #5cc28a; --warn: #e5825a; --bar: #4a473f;
       --k-input: #6c9bf5; --k-cw: #f0ad4e; --k-cr: #8d93a8; --k-out: #4fc795;
     }
   }
   :root[data-theme="dark"] {
     --bg: #121210; --card: #1c1b18; --fg: #ece9e1; --muted: #9a958a; --line: #2e2c27;
-    --accent: #e0b44a; --good: #5cc28a; --warn: #e5825a;
+    --accent: #e0b44a; --accent-soft: #3a311b; --good: #5cc28a; --warn: #e5825a; --bar: #4a473f;
     --k-input: #6c9bf5; --k-cw: #f0ad4e; --k-cr: #8d93a8; --k-out: #4fc795;
   }
   * { box-sizing: border-box; }
@@ -34,14 +34,18 @@
   h1 { margin: 0; font-size: 1.35rem; letter-spacing: .02em; }
   h1 span { color: var(--accent); }
   h2 { font-size: 1rem; margin: 0 0 8px; }
+  button { font: inherit; touch-action: manipulation; }
+  button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--card); }
-  .seg button { border: 0; background: none; color: var(--fg); padding: 7px 11px; font: inherit; font-size: .9rem; cursor: pointer; min-height: 36px; }
+  .seg button { border: 0; background: none; color: var(--fg); padding: 7px 10px; font-size: .9rem; cursor: pointer; min-height: 36px; }
   .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
-  .icon-btn { border: 1px solid var(--line); background: var(--card); color: var(--fg); border-radius: 9px;
-              min-width: 36px; min-height: 36px; cursor: pointer; font-size: 1rem; }
+  .icon-btn, .btn { border: 1px solid var(--line); background: var(--card); color: var(--fg); border-radius: 9px;
+              min-width: 36px; min-height: 36px; cursor: pointer; font-size: .92rem; padding: 0 10px; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn:disabled { opacity: .4; cursor: default; }
   .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; scroll-margin-top: 12px; }
   .kpi .label { color: var(--muted); font-size: .8rem; display: flex; align-items: center; gap: 6px; }
   .kpi .value { font-size: 1.35rem; font-weight: 650; font-variant-numeric: tabular-nums; }
   .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
@@ -51,9 +55,8 @@
   .subs { display: grid; gap: 12px; }
   .sub-row { display: grid; gap: 4px; }
   .sub-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-  .sub-head b { text-transform: capitalize; }
   .bar { height: 10px; border-radius: 5px; background: var(--line); position: relative; overflow: hidden; }
-  .bar i { position: absolute; inset: 0 auto 0 0; background: var(--good); border-radius: 5px; }
+  .bar i { position: absolute; inset: 0 auto 0 0; background: var(--accent); border-radius: 5px; }
   .muted { color: var(--muted); font-size: .82rem; }
   .table-wrap { overflow-x: auto; }
   table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: .88rem; }
@@ -63,6 +66,53 @@
   tfoot td { font-weight: 650; border-bottom: 0; }
   .err { color: var(--warn); }
   footer { margin-top: 14px; }
+  .filter { display: none; align-items: center; gap: 8px; margin: 0 0 12px; }
+  .filter.on { display: flex; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; background: var(--accent-soft); border: 1px solid var(--accent);
+          border-radius: 999px; padding: 2px 4px 2px 12px; font-size: .88rem; }
+  .chip button { border: 0; background: none; color: var(--fg); cursor: pointer; min-width: 32px; min-height: 32px; border-radius: 50%; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  /* --- intro story --- */
+  #intro { margin-bottom: 16px; scroll-margin-top: 12px; }
+  #intro[hidden] { display: none; }
+  .story-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+  .markers { display: flex; gap: 4px; flex: 1; }
+  .markers button { flex: 1; height: 24px; border: 0; background: none; cursor: pointer; padding: 0; position: relative; }
+  .markers button::before { content: ""; position: absolute; left: 0; right: 0; top: 10px; height: 4px; border-radius: 2px; background: var(--line); }
+  .markers button.done::before { background: var(--muted); }
+  .markers button[aria-current="true"]::before { background: var(--accent); top: 8px; height: 8px; border-radius: 4px; }
+  .track { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain;
+           scrollbar-width: none; border-radius: 16px; touch-action: manipulation; }
+  .track::-webkit-scrollbar { display: none; }
+  @media (prefers-reduced-motion: no-preference) { .track { scroll-behavior: smooth; } }
+  .slide { flex: 0 0 100%; scroll-snap-align: center; scroll-snap-stop: always; padding: 0 1px; }
+  .slide-in { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px 18px 16px; height: 100%;
+              display: grid; gap: 14px; align-content: start; }
+  @media (min-width: 760px) { .slide-in { grid-template-columns: 1.25fr 1fr; align-items: center; padding: 24px 28px; min-height: 250px; } }
+  .kicker { color: var(--accent); font-size: .78rem; font-weight: 650; text-transform: uppercase; letter-spacing: .06em; margin: 0 0 6px; }
+  .slide h3 { font-size: 1.32rem; line-height: 1.25; margin: 0 0 10px; text-wrap: balance; }
+  @media (min-width: 760px) { .slide h3 { font-size: 1.6rem; } }
+  .slide p.detail { color: var(--muted); margin: 0 0 14px; font-size: .92rem; text-wrap: pretty; }
+  .fig { background: var(--bg); border-radius: 12px; padding: 12px 14px; }
+  .fig .big { font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--accent); line-height: 1.1; margin-bottom: 8px; }
+  .fig svg { display: block; width: 100%; height: 64px; }
+  .fig .axis { display: flex; justify-content: space-between; color: var(--muted); font-size: .72rem; margin-top: 2px; }
+  .hbar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin-top: 8px; font-size: .82rem; }
+  .hbar .row { display: flex; justify-content: space-between; gap: 8px; }
+  .hbar .row span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hbar .row span:last-child { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .hbar .t { height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; }
+  .hbar .t i { display: block; height: 100%; border-radius: 5px; background: var(--bar); min-width: 2px; }
+  .hbar.hl .t i { background: var(--accent); }
+  .hbar.hl .row { font-weight: 650; }
+  .story-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
+  .story-nav .count { color: var(--muted); font-variant-numeric: tabular-nums; font-size: .9rem; }
+  .story-nav .btn { min-height: 44px; min-width: 44px; }
+
+  @keyframes flash { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 15%, 70% { box-shadow: 0 0 0 3px var(--accent); } }
+  .flash { animation: flash 2s ease-out; }
+  @media (prefers-reduced-motion: reduce) { .flash { animation: none; box-shadow: 0 0 0 3px var(--accent); } }
 </style>
 </head>
 <body>
@@ -70,31 +120,48 @@
   <header>
     <h1><span>◉</span> Andvari</h1>
     <div class="controls">
-      <div class="seg" id="period" role="group" aria-label="Period">
-        <button data-v="7" aria-pressed="true">7 d</button><button data-v="30">30 d</button><button data-v="all">All</button>
+      <div class="seg" id="period" role="group" aria-label="Okres">
+        <button data-v="7" aria-pressed="true">7 dni</button><button data-v="30">30 dni</button><button data-v="all">Wszystko</button>
       </div>
-      <div class="seg" id="grain" role="group" aria-label="Grain">
-        <button data-v="day" aria-pressed="true">Daily</button><button data-v="week">Weekly</button>
+      <div class="seg" id="grain" role="group" aria-label="Ziarno">
+        <button data-v="day" aria-pressed="true">Dni</button><button data-v="week">Tygodnie</button>
       </div>
-      <div class="seg" id="split" role="group" aria-label="Split by">
-        <button data-v="provider" aria-pressed="true">Provider</button><button data-v="model">Model</button><button data-v="source">Source</button>
+      <div class="seg" id="split" role="group" aria-label="Podział">
+        <button data-v="provider" aria-pressed="true">Dostawca</button><button data-v="model">Model</button><button data-v="source">Źródło</button><button data-v="machine">Maszyna</button>
       </div>
-      <button class="icon-btn" id="theme" title="Theme" aria-label="Switch theme">◐</button>
+      <button class="btn" id="replay" hidden title="Pokaż przegląd jeszcze raz">▶ Przegląd</button>
+      <button class="icon-btn" id="theme" title="Motyw" aria-label="Przełącz motyw">◐</button>
     </div>
   </header>
+
+  <section id="intro" hidden aria-roledescription="karuzela" aria-label="Co warto zauważyć">
+    <div class="story-top">
+      <nav class="markers" id="markers" aria-label="Wybierz ciekawostkę"></nav>
+      <button class="btn" id="skip">Pomiń</button>
+    </div>
+    <div class="track" id="track" tabindex="0" role="group" aria-label="Ciekawostki"></div>
+    <div class="story-nav">
+      <button class="btn" id="prev" aria-label="Poprzednia">←</button>
+      <span class="count" id="count"></span>
+      <button class="btn primary" id="next">Dalej →</button>
+    </div>
+    <p class="visually-hidden" role="status" aria-live="polite" id="story-status"></p>
+  </section>
+
+  <div class="filter" id="filter"><span class="chip"><span id="filter-text"></span><button id="filter-clear" aria-label="Usuń filtr">✕</button></span></div>
 
   <section class="cards" id="kpis"></section>
 
   <section class="grid">
-    <div class="card"><h2>Tokens by kind</h2><div class="chart-box"><canvas id="c-kinds"></canvas></div></div>
-    <div class="card"><h2>Cost at API price (USD) by <span class="split-name">provider</span></h2><div class="chart-box"><canvas id="c-cost"></canvas></div></div>
-    <div class="card"><h2>Tokens by <span class="split-name">provider</span></h2><div class="chart-box"><canvas id="c-tokens"></canvas></div></div>
-    <div class="card"><h2>Value at API price vs plan fee</h2><div class="subs" id="subs"></div>
-      <p class="muted">Fee is pro-rated to the period (fee × 12 / 365 per day). Value = tokens priced at API list price (ccusage).</p></div>
+    <div class="card" id="card-kinds"><h2>Tokeny wg rodzaju</h2><div class="chart-box"><canvas id="c-kinds"></canvas></div></div>
+    <div class="card" id="card-cost"><h2>Wartość po cenie API (USD) wg: <span class="split-name">dostawca</span></h2><div class="chart-box"><canvas id="c-cost"></canvas></div></div>
+    <div class="card" id="card-tokens"><h2>Tokeny wg: <span class="split-name">dostawca</span></h2><div class="chart-box"><canvas id="c-tokens"></canvas></div></div>
+    <div class="card" id="card-subs"><h2>Wartość API a opłata za plan</h2><div class="subs" id="subs"></div>
+      <p class="muted">Opłata proporcjonalna do okresu (opłata × 12 / 365 na dzień). Wartość = tokeny po cenie listowej API (ccusage).</p></div>
   </section>
 
-  <section class="card">
-    <h2>By <span class="split-name">provider</span></h2>
+  <section class="card" id="card-table">
+    <h2>Wg: <span class="split-name">dostawca</span></h2>
     <div class="table-wrap"><table id="tbl"></table></div>
   </section>
 
@@ -105,26 +172,37 @@
 <script>
 "use strict";
 const KINDS = [
-  ["input", "Input", "--k-input"], ["cache_write", "Cache write", "--k-cw"],
-  ["cache_read", "Cache read", "--k-cr"], ["output", "Output", "--k-out"],
+  ["input", "Wejście", "--k-input"], ["cache_write", "Zapis cache", "--k-cw"],
+  ["cache_read", "Odczyt cache", "--k-cr"], ["output", "Wyjście", "--k-out"],
 ];
+const SPLIT_NAME = { provider: "dostawca", model: "model", source: "źródło", machine: "maszyna" };
 const PALETTE = ["#3b6fd8", "#d48a1f", "#2f9e6e", "#c2417a", "#7b5cd6", "#1f9fb4", "#9a8a2a", "#d0573a", "#6b7a8f", "#4a8f3a"];
-const state = { period: "7", grain: "day", split: "provider", data: null };
+const state = { period: "7", grain: "day", split: "provider", filter: null, data: null, mark: null };
 const charts = {};
 
 function store(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
 function load(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+// pl-PL numbers: "1,2 mld", "345 mln", "12 tys.", "348 USD", "3,45 USD".
+const nf = (d) => new Intl.NumberFormat("pl-PL", { minimumFractionDigits: d, maximumFractionDigits: d });
+const NB = " ";
 function fmtTok(v) {
   if (v == null) return "–";
   const a = Math.abs(v);
-  if (a >= 1e9) return (v / 1e9).toFixed(2) + "B";
-  if (a >= 1e6) return (v / 1e6).toFixed(1) + "M";
-  if (a >= 1e3) return (v / 1e3).toFixed(1) + "K";
-  return String(v);
+  for (const [lim, unit] of [[1e9, "mld"], [1e6, "mln"], [1e3, "tys."]]) {
+    if (a >= lim) { const x = v / lim; return nf(Math.abs(x) < 10 ? 1 : 0).format(x) + NB + unit; }
+  }
+  return nf(0).format(v);
 }
-const fmtUsd = (micros) => micros == null ? "n/a" : "$" + (micros / 1e6).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function fmtUsd(micros) {
+  if (micros == null) return "b/d";
+  const v = micros / 1e6;
+  return nf(Math.abs(v) >= 10 ? 0 : 2).format(v) + NB + "USD";
+}
+const MONTHS = ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"];
+const dayLabel = (iso) => `${+iso.slice(8, 10)} ${MONTHS[+iso.slice(5, 7) - 1]}`;
 
 function monday(iso) {
   const d = new Date(iso + "T00:00:00Z");
@@ -140,7 +218,7 @@ function bucketKeys(start, end) {
   return keys;
 }
 const bucket = (day) => state.grain === "week" ? monday(day) : day;
-const label = (k) => state.grain === "week" ? "w/c " + k.slice(5) : k.slice(5);
+const label = (k) => state.grain === "week" ? "od " + dayLabel(k) : dayLabel(k);
 
 function setPressed(groupId, v) {
   document.querySelectorAll(`#${groupId} button`).forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
@@ -157,7 +235,7 @@ function baseOptions(stackedMoney) {
     },
     scales: {
       x: { stacked: true, ticks: { color: fg, maxRotation: 0, autoSkip: true, font: { size: 11 } }, grid: { display: false } },
-      y: { stacked: true, ticks: { color: fg, font: { size: 11 }, callback: (v) => stackedMoney ? "$" + v : fmtTok(v) }, grid: { color: grid } },
+      y: { stacked: true, ticks: { color: fg, font: { size: 11 }, callback: (v) => stackedMoney ? nf(0).format(v) + " $" : fmtTok(v) }, grid: { color: grid } },
     },
   };
 }
@@ -166,52 +244,64 @@ function drawBar(id, labels, datasets, money) {
   charts[id] = new Chart(document.getElementById(id), { type: "bar", data: { labels, datasets }, options: baseOptions(money) });
 }
 
+function filteredRows() {
+  const d = state.data, f = state.filter;
+  return f ? d.rows.filter(r => r[f.key] === f.value) : d.rows;
+}
+
 function render() {
   const d = state.data; if (!d) return;
-  document.querySelectorAll(".split-name").forEach(el => el.textContent = state.split);
-  const t = d.totals;
+  document.querySelectorAll(".split-name").forEach(el => el.textContent = SPLIT_NAME[state.split]);
+  const rows = filteredRows();
+  const f = state.filter;
+  document.getElementById("filter").classList.toggle("on", !!f);
+  if (f) document.getElementById("filter-text").textContent = `Filtr: ${SPLIT_NAME[f.key] || f.key} = ${f.value}`;
 
-  // KPI cards
+  // Totals from the (filtered) rows: the same sums as the API totals without a filter.
+  const t = { reasoning: 0, cost_usd_micros: 0, unpriced_rows: 0 };
+  KINDS.forEach(([k]) => t[k] = 0);
+  rows.forEach(r => {
+    KINDS.forEach(([k]) => t[k] += r[k] || 0); t.reasoning += r.reasoning || 0;
+    if (r.cost_usd_micros == null) t.unpriced_rows++; else t.cost_usd_micros += r.cost_usd_micros;
+  });
+
   const kpis = KINDS.map(([k, name, color]) =>
     `<div class="card kpi"><div class="label"><span class="dot" style="background:var(${color})"></span>${name}</div><div class="value">${fmtTok(t[k])}</div></div>`);
-  kpis.push(`<div class="card kpi"><div class="label">Value at API price</div><div class="value">${fmtUsd(t.cost_usd_micros)}${t.unpriced_rows ? "<small>*</small>" : ""}</div></div>`);
+  kpis.push(`<div class="card kpi"><div class="label">Wartość po cenie API</div><div class="value">${fmtUsd(t.cost_usd_micros)}${t.unpriced_rows ? "<small>*</small>" : ""}</div></div>`);
   document.getElementById("kpis").innerHTML = kpis.join("");
 
   const keys = bucketKeys(d.start, d.end); const idx = new Map(keys.map((k, i) => [k, i]));
   const labels = keys.map(label);
 
-  // Tokens by kind
   drawBar("c-kinds", labels, KINDS.map(([k, name, color]) => {
     const arr = new Array(keys.length).fill(0);
-    d.rows.forEach(r => { arr[idx.get(bucket(r.day))] += r[k] || 0; });
+    rows.forEach(r => { arr[idx.get(bucket(r.day))] += r[k] || 0; });
     return { label: name, data: arr, backgroundColor: css(color), borderWidth: 0 };
   }), false);
 
-  // By split: cost and total tokens
-  const groups = [...new Set(d.rows.map(r => r[state.split]))];
-  const sums = new Map(groups.map(g => [g, d.rows.filter(r => r[state.split] === g).reduce((a, r) => a + (r.cost_usd_micros || 0), 0)]));
+  const groups = [...new Set(rows.map(r => r[state.split]))];
+  const sums = new Map(groups.map(g => [g, rows.filter(r => r[state.split] === g).reduce((a, r) => a + (r.cost_usd_micros || 0), 0)]));
   groups.sort((a, b) => sums.get(b) - sums.get(a));
   const series = (fn) => groups.map((g, i) => {
     const arr = new Array(keys.length).fill(0);
-    d.rows.forEach(r => { if (r[state.split] === g) arr[idx.get(bucket(r.day))] += fn(r); });
+    rows.forEach(r => { if (r[state.split] === g) arr[idx.get(bucket(r.day))] += fn(r); });
     return { label: g, data: arr, backgroundColor: PALETTE[i % PALETTE.length], borderWidth: 0 };
   });
   drawBar("c-cost", labels, series(r => (r.cost_usd_micros || 0) / 1e6), true);
   drawBar("c-tokens", labels, series(r => r.input + r.cache_write + r.cache_read + r.output), false);
 
-  // Subscriptions
-  document.getElementById("subs").innerHTML = d.subscriptions.map(s => {
+  const subs = f && f.key === "provider" ? d.subscriptions.filter(s => s.provider === f.value) : d.subscriptions;
+  document.getElementById("subs").innerHTML = subs.map(s => {
     const ratio = s.fee_usd_micros ? s.value_usd_micros / s.fee_usd_micros : null;
     return `<div class="sub-row">
-      <div class="sub-head"><b>${s.provider}</b><span>${fmtUsd(s.value_usd_micros)}${s.value_is_lower_bound ? "*" : ""} vs ${fmtUsd(s.fee_usd_micros)}${ratio != null ? ` · <b>×${ratio.toFixed(1)}</b>` : ""}</span></div>
-      <div class="bar" title="fee share of value"><i style="width:${ratio ? Math.min(100, 100 / Math.max(ratio, 1e-9)) : 0}%;background:var(--accent)"></i></div>
-      <div class="muted">${s.plan ? `${s.plan}, ${fmtUsd(s.plan_fee_month_usd_micros)}/month` : "no plan"}${s.plan_note ? " — " + s.plan_note : ""}${s.value_is_lower_bound ? " · * some models have no price: value is a lower bound" : ""}</div>
+      <div class="sub-head"><b>${esc(s.plan || s.provider)}</b><span>${fmtUsd(s.value_usd_micros)}${s.value_is_lower_bound ? "*" : ""} wobec ${fmtUsd(s.fee_usd_micros)}${ratio != null ? ` · <b>×${nf(ratio >= 9.95 ? 0 : 1).format(ratio)}</b>` : ""}</span></div>
+      <div class="bar" title="opłata jako część wartości"><i style="width:${ratio ? Math.min(100, 100 / Math.max(ratio, 1e-9)) : 0}%"></i></div>
+      <div class="muted">${esc(s.provider)} · ${s.plan ? `${fmtUsd(s.plan_fee_month_usd_micros)}/mies.` : "brak planu"}${s.plan_note ? " — " + esc(s.plan_note) : ""}${s.value_is_lower_bound ? " · * część modeli nie ma ceny: wartość to dolna granica" : ""}</div>
     </div>`;
-  }).join("") || '<p class="muted">No subscription rows in this period.</p>';
+  }).join("") || '<p class="muted">Brak wierszy z subskrypcji w tym okresie.</p>';
 
-  // Table
   const agg = new Map();
-  d.rows.forEach(r => {
+  rows.forEach(r => {
     const g = r[state.split];
     const a = agg.get(g) || { input: 0, cache_write: 0, cache_read: 0, output: 0, reasoning: 0, cost: 0, unpriced: 0 };
     KINDS.forEach(([k]) => a[k] += r[k] || 0); a.reasoning += r.reasoning || 0;
@@ -219,10 +309,26 @@ function render() {
     agg.set(g, a);
   });
   const sorted = [...agg.entries()].sort((a, b) => b[1].cost - a[1].cost);
-  const head = `<thead><tr><th>${state.split}</th>${KINDS.map(([, n]) => `<th>${n}</th>`).join("")}<th>Reasoning</th><th>Cost</th></tr></thead>`;
-  const body = sorted.map(([g, a]) => `<tr><td>${g}</td>${KINDS.map(([k]) => `<td>${fmtTok(a[k])}</td>`).join("")}<td>${a.reasoning ? fmtTok(a.reasoning) : "–"}</td><td>${fmtUsd(a.cost)}${a.unpriced ? "*" : ""}</td></tr>`).join("");
-  const foot = `<tfoot><tr><td>Total</td>${KINDS.map(([k]) => `<td>${fmtTok(t[k])}</td>`).join("")}<td>${t.reasoning ? fmtTok(t.reasoning) : "–"}</td><td>${fmtUsd(t.cost_usd_micros)}</td></tr></tfoot>`;
+  const head = `<thead><tr><th>${SPLIT_NAME[state.split]}</th>${KINDS.map(([, n]) => `<th>${n}</th>`).join("")}<th>Rozumowanie</th><th>Wartość</th></tr></thead>`;
+  const body = sorted.map(([g, a]) => `<tr><td>${esc(g)}</td>${KINDS.map(([k]) => `<td>${fmtTok(a[k])}</td>`).join("")}<td>${a.reasoning ? fmtTok(a.reasoning) : "–"}</td><td>${fmtUsd(a.cost)}${a.unpriced ? "*" : ""}</td></tr>`).join("");
+  const foot = `<tfoot><tr><td>Razem</td>${KINDS.map(([k]) => `<td>${fmtTok(t[k])}</td>`).join("")}<td>${t.reasoning ? fmtTok(t.reasoning) : "–"}</td><td>${fmtUsd(t.cost_usd_micros)}</td></tr></tfoot>`;
   document.getElementById("tbl").innerHTML = head + `<tbody>${body}</tbody>` + foot;
+
+  if (state.mark) markDay(state.mark.chart, state.mark.day);
+}
+
+// Show the tooltip of one day on a chart (the "show me" highlight).
+function markDay(chartId, day) {
+  const ch = charts[chartId]; if (!ch) return;
+  const keys = bucketKeys(state.data.start, state.data.end);
+  const i = keys.indexOf(bucket(day)); if (i < 0) return;
+  const active = ch.data.datasets.map((_, di) => ({ datasetIndex: di, index: i }))
+    .filter(a => ch.data.datasets[a.datasetIndex].data[i]);
+  if (!active.length) return;
+  const el = ch.getDatasetMeta(active[0].datasetIndex).data[i];
+  ch.setActiveElements(active);
+  ch.tooltip.setActiveElements(active, { x: el.x, y: el.y });
+  ch.update();
 }
 
 async function refresh() {
@@ -235,24 +341,25 @@ async function loadStatus() {
   try {
     const s = await (await fetch("api/status", { credentials: "same-origin" })).json();
     document.getElementById("status").textContent = `${state.data ? state.data.start + " .. " + state.data.end + " · " : ""}` +
-      s.spaces.map(x => `${x.machine}: ${x.last ? (x.last.ok ? "last ingest " + x.last.at : "ingest failed " + x.last.at) : "no ingest yet"}`).join(" · ") +
-      " · cost = value at API list price (ccusage); * = some rows have no price";
+      s.spaces.map(x => `${x.machine}: ${x.last ? (x.last.ok ? "ostatni import " + x.last.at : "import nieudany " + x.last.at) : "jeszcze bez importu"}`).join(" · ") +
+      " · wartość = cena listowa API (ccusage); * = część wierszy bez ceny";
   } catch (e) {}
 }
 
 function bind(groupId, key, after) {
   document.getElementById(groupId).addEventListener("click", (e) => {
     const b = e.target.closest("button"); if (!b) return;
-    state[key] = b.dataset.v; setPressed(groupId, b.dataset.v); store("andvari." + key, b.dataset.v); after();
+    state[key] = b.dataset.v; state.mark = null; setPressed(groupId, b.dataset.v); store("andvari." + key, b.dataset.v); after();
   });
 }
 for (const k of ["period", "grain", "split"]) {
-  const v = load("andvari." + k); if (v) { state[k] = v; setPressed(k, v); }
+  const v = load("andvari." + k); if (v && document.querySelector(`#${k} button[data-v="${v}"]`)) { state[k] = v; setPressed(k, v); }
 }
-const showError = (e) => { document.getElementById("kpis").innerHTML = `<p class="err">${e.message}</p>`; };
+const showError = (e) => { document.getElementById("kpis").innerHTML = `<p class="err">${esc(e.message)}</p>`; };
 bind("period", "period", () => refresh().then(loadStatus).catch(showError));
 bind("grain", "grain", render);
 bind("split", "split", render);
+document.getElementById("filter-clear").addEventListener("click", () => { state.filter = null; state.mark = null; render(); });
 
 const theme = load("andvari.theme"); if (theme) document.documentElement.dataset.theme = theme;
 document.getElementById("theme").addEventListener("click", () => {
@@ -264,6 +371,158 @@ document.getElementById("theme").addEventListener("click", () => {
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh().then(loadStatus).catch(showError); });
 
+// --- intro story: one insight per slide ---------------------------------------------
+const intro = document.getElementById("intro"), track = document.getElementById("track");
+const prevBtn = document.getElementById("prev"), nextBtn = document.getElementById("next");
+const story = { items: [], settled: 0, pending: null, today: null };
+const CHART_CARD = { cost: "card-cost", tokens: "card-tokens", kinds: "card-kinds", subs: "card-subs", table: "card-table" };
+const CHART_CANVAS = { cost: "c-cost", tokens: "c-tokens", kinds: "c-kinds" };
+const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const scrollMode = () => reduceMotion() ? "auto" : "smooth";
+
+function spark(fig) {
+  const s = fig.spark, n = s.series.length, max = Math.max(...s.series, 1e-9);
+  const W = 200, H = 60, P = 4;
+  const x = (i) => n === 1 ? W / 2 : P + (i * (W - 2 * P)) / (n - 1);
+  const y = (v) => H - P - (v / max) * (H - 2 * P);
+  const pts = s.series.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+  const mark = s.mark != null ? `<circle cx="${x(s.mark).toFixed(1)}" cy="${y(s.series[s.mark]).toFixed(1)}" r="4" fill="var(--accent)" stroke="var(--card)" stroke-width="1.5" vector-effect="non-scaling-stroke"/>` : "";
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+      <polygon points="${P},${H - P} ${pts} ${W - P},${H - P}" fill="var(--accent)" opacity=".15"/>
+      <polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+      ${mark}</svg>
+    <div class="axis"><span>${esc(s.labels[0])}</span><span>${esc(s.labels[n - 1])}</span></div>`;
+}
+function bars(fig) {
+  const max = Math.max(...fig.bars.map(b => b.value), 1e-9);
+  return fig.bars.map(b => `<div class="hbar${b.hl ? " hl" : ""}">
+      <div class="row"><span>${esc(b.label)}</span><span>${esc(b.text)}</span></div>
+      <div class="t"><i style="width:${(100 * b.value / max).toFixed(1)}%"></i></div></div>`).join("");
+}
+
+function buildStory(items) {
+  story.items = items;
+  const n = items.length;
+  track.innerHTML = items.map((it, i) => `
+    <div class="slide" role="group" aria-roledescription="slajd" aria-label="${i + 1} z ${n}">
+      <div class="slide-in">
+        <div>
+          <p class="kicker">Ciekawostka ${i + 1} z ${n}</p>
+          <h3>${esc(it.headline)}</h3>
+          <p class="detail">${esc(it.detail)}</p>
+          <button class="btn" data-show="${i}">Pokaż mi →</button>
+        </div>
+        <div class="fig">
+          <div class="big">${esc(it.figure.value)}</div>
+          ${it.figure.spark ? spark(it.figure) : ""}${it.figure.bars ? bars(it.figure) : ""}
+        </div>
+      </div>
+    </div>`).join("");
+  document.getElementById("markers").innerHTML = items.map((_, i) =>
+    `<button type="button" aria-label="Ciekawostka ${i + 1}"></button>`).join("");
+  document.querySelectorAll("#markers button").forEach((b, i) => b.addEventListener("click", () => goTo(i)));
+  track.querySelectorAll("[data-show]").forEach(b => b.addEventListener("click", () => showMe(story.items[+b.dataset.show])));
+  syncStory(0);
+}
+
+const slides = () => [...track.children];
+function currentSlide() {
+  const w = track.clientWidth || 1;
+  return Math.max(0, Math.min(slides().length - 1, Math.round(track.scrollLeft / w)));
+}
+function goTo(i) {
+  const s = slides(); if (!s.length) return;
+  i = Math.max(0, Math.min(s.length - 1, i));
+  story.pending = i;
+  syncMarkers(i);
+  track.scrollTo({ left: s[i].offsetLeft - s[0].offsetLeft, behavior: scrollMode() });
+  if (Math.abs(track.scrollLeft - (s[i].offsetLeft - s[0].offsetLeft)) < 1) onSettle();  // no scroll needed
+}
+function syncMarkers(i) {
+  document.querySelectorAll("#markers button").forEach((b, k) => {
+    b.setAttribute("aria-current", String(k === i)); b.classList.toggle("done", k < i);
+  });
+}
+function syncStory(i) {
+  const n = story.items.length;
+  syncMarkers(i);
+  document.getElementById("count").textContent = `${i + 1} / ${n}`;
+  const wasFocused = document.activeElement === prevBtn;
+  prevBtn.disabled = i === 0;
+  if (wasFocused && prevBtn.disabled) nextBtn.focus();
+  nextBtn.textContent = i === n - 1 ? "Do wykresów ↓" : "Dalej →";
+  if (i !== story.settled) document.getElementById("story-status").textContent = `Ciekawostka ${i + 1} z ${n}: ${story.items[i].headline}`;
+  story.settled = i;
+}
+function onSettle() { story.pending = null; syncStory(currentSlide()); }
+let raf = 0, debounce = 0;
+track.addEventListener("scroll", () => {
+  if (story.pending == null && !raf) raf = requestAnimationFrame(() => { raf = 0; syncMarkers(currentSlide()); });
+  if (!("onscrollend" in window)) { clearTimeout(debounce); debounce = setTimeout(onSettle, 120); }
+});
+if ("onscrollend" in window) track.addEventListener("scrollend", onSettle);
+prevBtn.addEventListener("click", () => goTo((story.pending ?? currentSlide()) - 1));
+nextBtn.addEventListener("click", () => {
+  const i = story.pending ?? currentSlide();
+  if (i >= story.items.length - 1) closeIntro(); else goTo(i + 1);
+});
+document.getElementById("skip").addEventListener("click", closeIntro);
+document.addEventListener("keydown", (e) => {
+  if (intro.hidden || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.target.closest("input, textarea, select")) return;
+  const r = intro.getBoundingClientRect();
+  if (r.bottom < 0 || r.top > innerHeight) return;  // the story is not on screen
+  if (e.key === "ArrowRight") { e.preventDefault(); nextBtn.click(); }
+  else if (e.key === "ArrowLeft") { e.preventDefault(); if (!prevBtn.disabled) prevBtn.click(); }
+  else if (e.key === "Escape") closeIntro();
+});
+
+function openIntro() {
+  if (!story.items.length) return;
+  intro.hidden = false;
+  document.getElementById("replay").hidden = true;
+  track.scrollTo({ left: 0, behavior: "auto" });
+  story.settled = 0; syncStory(0);
+  if (story.today) store("andvari.introSeen", story.today);
+}
+function closeIntro() {
+  intro.hidden = true;
+  document.getElementById("replay").hidden = !story.items.length;
+  document.getElementById("kpis").scrollIntoView({ behavior: scrollMode(), block: "start" });
+}
+document.getElementById("replay").addEventListener("click", () => {
+  openIntro(); intro.scrollIntoView({ behavior: scrollMode(), block: "start" }); track.focus({ preventScroll: true });
+});
+
+// "Show me": apply the insight's focus (period, grain, split, filter) and point at the chart.
+async function showMe(it) {
+  const f = it.focus || {};
+  const periodChanged = f.period && f.period !== state.period;
+  for (const k of ["period", "grain", "split"]) if (f[k]) { state[k] = f[k]; setPressed(k, f[k]); }
+  const flt = f.filter ? Object.entries(f.filter)[0] : null;
+  state.filter = flt ? { key: flt[0], value: flt[1] } : null;
+  state.mark = f.day && CHART_CANVAS[f.chart] ? { chart: CHART_CANVAS[f.chart], day: f.day } : null;
+  try { if (periodChanged) await refresh(); else render(); } catch (e) { showError(e); return; }
+  const card = document.getElementById(CHART_CARD[f.chart] || "card-cost");
+  card.scrollIntoView({ behavior: scrollMode(), block: "center" });
+  card.classList.remove("flash"); void card.offsetWidth; card.classList.add("flash");
+  setTimeout(() => card.classList.remove("flash"), 2200);
+}
+
+async function loadInsights() {
+  try {
+    const res = await fetch("api/insights", { credentials: "same-origin" });
+    if (!res.ok) return;
+    const data = await res.json();
+    story.today = data.today;
+    if (!data.insights.length) return;
+    buildStory(data.insights);
+    if (load("andvari.introSeen") === data.today) document.getElementById("replay").hidden = false;
+    else openIntro();
+  } catch (e) {}
+}
+
+loadInsights();
 refresh().then(loadStatus).catch(showError);
 </script>
 </body>
