@@ -86,6 +86,22 @@
   .quota-meter::-moz-meter-bar { background: var(--accent-ink); border-radius: 4px; }
   .quota-meter[aria-hidden="true"] { opacity: .45; }
   .quota-age { margin: auto 0 0; padding-top: 6px; border-top: 1px solid var(--line); }
+  #credits { margin-bottom: 12px; }
+  #credits h2 { margin-bottom: 8px; }
+  .credit-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 10px; }
+  .credit-card { display: flex; flex-direction: column; gap: 6px; }
+  .credit-card h3 { margin: 0; font-size: .95rem; }
+  .credit-heading, .credit-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; }
+  .credit-amount { font: 600 1.05rem/1.3 var(--mono); font-variant-numeric: tabular-nums; }
+  .credit-spent { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: .84rem; }
+  .credit-meter { block-size: 10px; border: 0 solid; overflow: clip; }
+  .credit-meter::-webkit-meter-optimum-value { background: var(--good); border-radius: 4px; }
+  .credit-meter::-webkit-meter-suboptimum-value { background: var(--warn); border-radius: 4px; }
+  .credit-meter::-webkit-meter-even-less-good-value { background: var(--warn); border-radius: 4px; }
+  .credit-meter::-moz-meter-bar { background: var(--good); border-radius: 4px; }
+  .credit-meter:-moz-meter-sub-optimum::-moz-meter-bar { background: var(--warn); border-radius: 4px; }
+  .credit-meter:-moz-meter-sub-sub-optimum::-moz-meter-bar { background: var(--warn); border-radius: 4px; }
+  .credit-meta { margin: auto 0 0; padding-top: 6px; border-top: 1px solid var(--line); }
   .kpi .label { color: var(--muted); font-size: .8rem; display: flex; align-items: center; gap: 6px; }
   .kpi .value { font: 600 1.25rem/1.3 var(--mono); font-variant-numeric: tabular-nums; color: var(--fg); }
   .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
@@ -196,6 +212,11 @@
     <div class="quota-cards" id="quota-cards"></div>
   </section>
 
+  <section id="credits" hidden>
+    <h2>Kredyty</h2>
+    <div class="credit-cards" id="credit-cards"></div>
+  </section>
+
   <div class="filter" id="filter"><span class="chip"><span id="filter-text"></span><button id="filter-clear" aria-label="Usuń filtr">✕</button></span></div>
 
   <section class="card" id="card-calendar" style="margin-bottom:12px">
@@ -270,11 +291,21 @@ function fmtUsd(micros) {
   const v = micros / 1e6;
   return nf(Math.abs(v) >= 10 ? 0 : 2).format(v) + NB + "USD";
 }
+function fmtUsdExact(micros) {
+  if (micros == null) return "b/d";
+  return nf(2).format(micros / 1e6) + NB + "USD";
+}
+function fmtPln(grosze) {
+  if (grosze == null) return "";
+  return nf(2).format(grosze / 100) + NB + "zł";
+}
 const fmtTimes = (r) => "×" + nf(r >= 9.95 ? 0 : 1).format(r);
 const MONTHS = ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"];
 const MONTHS_GEN = ["stycznia", "lutego", "marca", "kwietnia", "maja", "czerwca", "lipca", "sierpnia", "września", "października", "listopada", "grudnia"];
 const WEEKDAYS = ["niedziela", "poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota"];
 const dayLabel = (iso) => `${+iso.slice(8, 10)} ${MONTHS[+iso.slice(5, 7) - 1]}`;
+const dayWithYear = (iso) => `${dayLabel(iso)} ${iso.slice(0, 4)}`;
+const daysPl = (n) => n === 1 ? "1 dzień" : `${n} dni`;
 const dayLong = (iso) => `${WEEKDAYS[new Date(iso + "T00:00:00Z").getUTCDay()]}, ${+iso.slice(8, 10)} ${MONTHS_GEN[+iso.slice(5, 7) - 1]} ${iso.slice(0, 4)}`;
 const tokensOf = (r) => r.input + r.cache_write + r.cache_read + r.output;
 
@@ -664,6 +695,61 @@ function renderQuota({ windows, now }) {
   updateQuotaTimes();
 }
 
+// --- credit pools -----------------------------------------------------------------
+const creditsEl = document.getElementById("credits");
+let creditSeq = 0;
+
+function renderCredits({ credits }) {
+  const list = credits || [];
+  document.getElementById("credit-cards").innerHTML = list.map(c => {
+    const expText = c.expired
+      ? `wygasł ${dayWithYear(c.expires_on)}`
+      : c.days_left === 0
+        ? `wygasa dziś · ${dayWithYear(c.expires_on)}`
+        : `zostało ${daysPl(c.days_left)} · do ${dayWithYear(c.expires_on)}`;
+    const remPln = c.remaining_pln_grosze != null
+      ? ` <span class="muted credit-pln">(${esc(fmtPln(c.remaining_pln_grosze))})</span>` : "";
+    const usedPln = c.used_pln_grosze != null ? ` (${fmtPln(c.used_pln_grosze)})` : "";
+    const totalText = c.total_usd_micros % 1e6 === 0
+      ? nf(0).format(c.total_usd_micros / 1e6) + NB + "USD"
+      : fmtUsdExact(c.total_usd_micros);
+    const statusTag = c.expired
+      ? " · wygasł"
+      : c.remaining_usd_micros === 0
+        ? " · wyczerpany"
+        : c.remaining_pct < 15
+          ? " · niski stan"
+          : "";
+    const maxVal = Math.max(1, c.total_usd_micros);
+    const low = Math.round(maxVal * 0.15);
+    const meterHidden = c.expired ? ' aria-hidden="true"' : "";
+    const metaParts = [`wg logów Andvari od ${dayWithYear(c.started_on)}`];
+    if (c.pln_per_usd_micros != null) {
+      metaParts.push(`kurs ${nf(4).format(c.pln_per_usd_micros / 1e6)} zł/USD`);
+    }
+    if (c.adjustment_usd_micros) {
+      const sign = c.adjustment_usd_micros > 0 ? "+" : "−";
+      metaParts.push(`korekta ${sign}${fmtUsdExact(Math.abs(c.adjustment_usd_micros))}`);
+    }
+    if (c.unpriced_rows) metaParts.push("* część wierszy bez ceny");
+    const pctText = `${quotaPct.format(c.remaining_pct)}%`;
+    return `<article class="card credit-card">
+      <div class="credit-heading">
+        <h3>${esc(c.name)}</h3>
+        <span class="muted credit-expiry">${esc(expText)}</span>
+      </div>
+      <div class="credit-row">
+        <span class="credit-remaining">zostało <span class="credit-amount">${esc(fmtUsdExact(c.remaining_usd_micros))}</span>${remPln} <span class="muted">· ${esc(pctText)}${esc(statusTag)}</span></span>
+        <span class="muted credit-spent">wykorzystano ${esc(fmtUsdExact(c.used_usd_micros))}${esc(usedPln)} z ${esc(totalText)}</span>
+      </div>
+      <meter class="quota-meter credit-meter" min="0" max="${maxVal}" value="${c.remaining_usd_micros}" low="${low}" optimum="${maxVal}"${meterHidden}
+             aria-label="${esc(`${c.name} — pozostały kredyt`)}"></meter>
+      <div class="muted credit-meta">${esc(metaParts.join(" · "))}</div>
+    </article>`;
+  }).join("");
+  creditsEl.hidden = !list.length;
+}
+
 // --- data ---------------------------------------------------------------------------
 async function getJson(url) {
   const res = await fetch(url, { credentials: "same-origin" });
@@ -686,6 +772,13 @@ async function refreshQuota() {
     const data = await getJson("api/quota");
     if (mine === quotaSeq) renderQuota(data);
   } catch (e) {} // A quota read error must not block the charts or erase the last snapshot.
+}
+async function refreshCredits() {
+  const mine = ++creditSeq;
+  try {
+    const data = await getJson("api/credits");
+    if (mine === creditSeq) renderCredits(data);
+  } catch (e) {} // A credit read error must not block the charts or erase the last snapshot.
 }
 async function loadStatus() {
   try {
@@ -723,7 +816,7 @@ document.getElementById("theme").addEventListener("click", () => {
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) {
     updateQuotaTimes();
-    Promise.all([refresh(), refreshAll(), refreshQuota()]).then(loadStatus).catch(showError);
+    Promise.all([refresh(), refreshAll(), refreshQuota(), refreshCredits()]).then(loadStatus).catch(showError);
   }
 });
 setInterval(updateQuotaTimes, 15000);
@@ -913,7 +1006,7 @@ async function loadInsights() {
 
 if (!window.echarts) showError(new Error("Nie udało się wczytać ECharts (cdn.jsdelivr.net)."));
 loadInsights();
-Promise.all([refresh(), refreshAll(), refreshQuota()]).then(loadStatus).catch(showError);
+Promise.all([refresh(), refreshAll(), refreshQuota(), refreshCredits()]).then(loadStatus).catch(showError);
 </script>
 </body>
 </html>

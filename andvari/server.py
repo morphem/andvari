@@ -174,6 +174,17 @@ def get_quota():
         conn.close()
 
 
+@app.get("/api/credits")
+def get_credits():
+    """Return credit pools with cumulative spend and remaining balance."""
+    conn = db.connect()
+    try:
+        t = today()
+        return {"today": t.isoformat(), "credits": queries.credits(conn, t)}
+    finally:
+        conn.close()
+
+
 @app.get("/api/insights")
 def get_insights():
     """Ranked facts for the page intro (Polish text), computed from the DB."""

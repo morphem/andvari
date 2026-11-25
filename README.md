@@ -57,6 +57,8 @@ Server (`andvari/server.py`):
   totals and subscription value at API list price vs pro-rated list and paid plan fees.
 - `GET /api/report?…`: the same text as `andvari report`.
 - `GET /api/quota`: `{"windows": [...], "now": "<UTC timestamp>"}` from SQLite. No provider calls.
+- `GET /api/credits`: `{"today": "<YYYY-MM-DD>", "credits": [...]}` with cumulative spend,
+  remaining USD/PLN balance, and days until expiry for each active credit pool.
 - `GET /api/insights`: 5–7 ranked facts for the page intro (`andvari/insights.py`):
   headline and detail in Polish, a small figure, and a `focus` (period, grain, split, chart,
   optional day and filter) that the page applies on "Pokaż mi". Deterministic rules on the
@@ -161,6 +163,8 @@ ANDVARI_LOOP=0 uv run uvicorn andvari.server:app --port 4199   # page + API on t
     ccusage's prices.
   - `plan`: monthly list fee and optional `paid_usd_micros` with `valid_from` (see below).
   - `quota_window`: the latest observation per machine, person, provider, pool, and window length.
+  - `credit_pool`: credit grants with start/expiry dates, optional manual spend adjustment in
+    micro-dollars, and optional PLN/USD rate in micro-PLN.
 
 Query it directly, for example:
 
@@ -202,6 +206,10 @@ python3 -c "import sqlite3, os; c = sqlite3.connect(os.path.expanduser(
   4.0966 PLN/USD. The paid fee applies until 2027-11-25, exclusive. The ledger uses the list
   fee from that date. The report compares subscription value with the list fee and, when
   different, the paid fee. It pro-rates both fees (monthly fee × 12 / 365 per day).
+- **Credits** (seed in `andvari/db.py`): Google Cloud Free Trial is seeded as 300 USD for 90 days
+  (`2026-11-20` to `2027-02-18`, NBP rate `4.0966` PLN/USD). Andvari subtracts cumulative
+  `billing_mode = 'credit'` rows for that provider within the credit window, plus any manual
+  `adjustment_usd_micros` offset for external spend not yet ingested.
 - **Stack:** Python (uv), SQLite; the CLI uses the standard library only, the server adds
   FastAPI + uvicorn; pytest for tests. The page uses Apache ECharts 6.1.0 from jsDelivr (no build): a calendar heatmap of all
   history, cost bars and token-kind areas with zoom, a Sankey (machine → source → model), a

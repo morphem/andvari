@@ -158,3 +158,24 @@ def test_insights_endpoint(client):
     assert data["insights"], "the fixture data gives at least one insight"
     for i in data["insights"]:
         assert {"id", "headline", "detail", "figure", "focus", "score"} <= set(i)
+
+
+def test_credits_endpoint(client, monkeypatch):
+    today = dt.date(2026, 11, 25)
+    monkeypatch.setattr(server, "today", lambda: today)
+    conn = db.connect()
+    upsert(conn, [
+        Row("2026-11-25", "opencode", "gemini-4-neon", 1, 0, 0, 1, None, 10_000_000),
+        Row("2026-11-25", "antigravity", "gemini-4-neon", 1, 0, 0, 1, None, 4_000_000),
+    ], today, "lab-host", "krzysztof")
+    conn.close()
+    res = client.get("/api/credits")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["today"] == "2026-11-25"
+    (cred,) = body["credits"]
+    assert cred["name"] == "Google Cloud Free Trial"
+    assert cred["used_usd_micros"] >= 10_000_000
+    assert cred["remaining_usd_micros"] == cred["total_usd_micros"] - cred["used_usd_micros"]
+    assert cred["days_left"] == 85 and not cred["expired"]
+    assert cred["remaining_pln_grosze"] is not None

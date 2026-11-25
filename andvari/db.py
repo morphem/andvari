@@ -73,6 +73,20 @@ CREATE TABLE IF NOT EXISTS quota_window (
     plan_label TEXT,
     PRIMARY KEY (machine, person, provider, pool, window_min)
 );
+
+-- Credit pools (for example Google Cloud Free Trial): amounts in integer micro-dollars.
+-- adjustment_usd_micros shifts spent credit for spend outside usage_daily (positive = more spent).
+CREATE TABLE IF NOT EXISTS credit_pool (
+    provider              TEXT    NOT NULL,
+    name                  TEXT    NOT NULL,
+    total_usd_micros      INTEGER NOT NULL,
+    adjustment_usd_micros INTEGER NOT NULL DEFAULT 0,
+    started_on            TEXT    NOT NULL,
+    expires_on            TEXT    NOT NULL,
+    pln_per_usd_micros    INTEGER,
+    note                  TEXT,
+    PRIMARY KEY (provider, name, started_on)
+);
 """
 
 # The owner did not confirm the ChatGPT Plus fee.
@@ -85,6 +99,12 @@ PLAN_SEED = [
      9_764_000),
     ("google", "Google AI Pro", 19_990_000, "2027-11-25",
      "covers Antigravity; standard renewal rate", None),
+]
+
+CREDIT_SEED = [
+    ("google", "Google Cloud Free Trial", 300_000_000, 0,
+     "2026-11-20", "2027-02-18", 4_096_600,
+     "Vertex AI free trial (300 USD / 90 days; NBP 4.0966)"),
 ]
 
 
@@ -134,6 +154,11 @@ def connect(path: Path | str | None = None) -> sqlite3.Connection:
         "INSERT OR IGNORE INTO plan"
         " (provider, name, fee_usd_micros, valid_from, note, paid_usd_micros)"
         " VALUES (?, ?, ?, ?, ?, ?)", PLAN_SEED)
+    conn.executemany(
+        "INSERT OR IGNORE INTO credit_pool"
+        " (provider, name, total_usd_micros, adjustment_usd_micros,"
+        "  started_on, expires_on, pln_per_usd_micros, note)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)", CREDIT_SEED)
     conn.execute(
         "UPDATE plan SET note = 'covers Codex'"
         " WHERE provider = 'openai' AND name = 'ChatGPT Plus' AND valid_from = '2026-11-01'"

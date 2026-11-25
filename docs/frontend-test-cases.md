@@ -25,7 +25,8 @@ a model quiet for 20 days (`gemini-3-pro`, the filter insight), unpriced rows
 (`gpt-6.2-astra`), days off, and the seeded plans. Gemini 4 Neon has Antigravity subscription
 usage and OpenCode Vertex credit usage. The synthetic Google AI Pro discount is active today.
 Quota fixtures include live windows, an expired Codex window, and two Google pools.
-The `empty` dataset has the seeded plans only.
+A synthetic Google Cloud Free Trial credit pool is anchored relative to today.
+The `empty` dataset has the seeded plans and credit pool only.
 
 ## Intro (insight story)
 
@@ -53,6 +54,7 @@ The `empty` dataset has the seeded plans only.
 | **C9** | `Pokaż mi` (treemap insight) while the usage answers are held | No error; when the data arrives the treemap is drawn. |
 | **C10** | Split by `Źródło`, inspect the Sankey, switch to `Dostawca`, then inspect the Google AI Pro plan and overview | `Antigravity` and `opencode` appear as separate sources and one `google` provider. Google AI Pro counts only Antigravity. Its bar uses the list fee. The label, tooltip and subscription insight show both list and paid multipliers. |
 | **C11** | Load quota windows, then reload with no windows. Check at 360px on the phone and at desktop width. | The three provider cards show used quota, remaining quota, reset countdowns, and observation age. Pool labels appear only for Google. An expired reset dims the old meter and hides the remaining quota. The cards fit without horizontal scroll. No quota strip appears after an empty response. |
+| **C12** | Load credit balance, switch period, reload with an expired pool, then reload with no pools. Check at 360px on the phone and at desktop width. | The credits section shows remaining USD and PLN, percentage, spent vs total pool, expiry countdown, and a remaining-balance meter. Switching periods does not change the balance. An expired pool dims the meter and shows an expired label. No credits section appears after an empty response. |
 
 ## Calm page
 

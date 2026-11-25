@@ -61,6 +61,67 @@ def plan_fees(conn: sqlite3.Connection, start: dt.date, end: dt.date) -> dict[st
     ) for provider, fee in list_total.items()}
 
 
+def _pln_grosze(usd_micros: int, pln_per_usd_micros: int | None) -> int | None:
+    if pln_per_usd_micros is None:
+        return None
+    return round(usd_micros * pln_per_usd_micros / 10_000_000_000)
+
+
+def credit_balances(conn: sqlite3.Connection, as_of: dt.date) -> list[dict]:
+    """Return credit pools started on or before as_of with cumulative spend and balance."""
+    pools = conn.execute(
+        "SELECT provider, name, total_usd_micros, adjustment_usd_micros,"
+        " started_on, expires_on, pln_per_usd_micros, note"
+        " FROM credit_pool WHERE started_on <= ?"
+        " ORDER BY expires_on, provider, name",
+        (as_of.isoformat(),)).fetchall()
+    out = []
+    for p in pools:
+        spent = conn.execute(
+            "SELECT COALESCE(SUM(cost_usd_micros), 0) used,"
+            " COUNT(*) - COUNT(cost_usd_micros) unpriced"
+            " FROM usage_daily"
+            " WHERE provider = ? AND billing_mode = 'credit'"
+            " AND day BETWEEN ? AND ?",
+            (p["provider"], p["started_on"], p["expires_on"])).fetchone()
+        total = p["total_usd_micros"]
+        ledger_used = spent["used"]
+        adjustment = p["adjustment_usd_micros"]
+        used = max(0, ledger_used + adjustment)
+        remaining = max(0, total - used)
+        used_pct = round(min(100.0, 100.0 * used / total), 2) if total > 0 else 0.0
+        remaining_pct = round(max(0.0, 100.0 - used_pct), 2)
+        started = dt.date.fromisoformat(p["started_on"])
+        expires = dt.date.fromisoformat(p["expires_on"])
+        days_total = max(0, (expires - started).days)
+        days_left = max(0, (expires - as_of).days)
+        expired = as_of > expires
+        rate = p["pln_per_usd_micros"]
+        out.append({
+            "provider": p["provider"],
+            "name": p["name"],
+            "total_usd_micros": total,
+            "ledger_used_usd_micros": ledger_used,
+            "adjustment_usd_micros": adjustment,
+            "used_usd_micros": used,
+            "remaining_usd_micros": remaining,
+            "used_pct": used_pct,
+            "remaining_pct": remaining_pct,
+            "started_on": p["started_on"],
+            "expires_on": p["expires_on"],
+            "days_total": days_total,
+            "days_left": days_left,
+            "expired": expired,
+            "unpriced_rows": spent["unpriced"],
+            "pln_per_usd_micros": rate,
+            "total_pln_grosze": _pln_grosze(total, rate),
+            "used_pln_grosze": _pln_grosze(used, rate),
+            "remaining_pln_grosze": _pln_grosze(remaining, rate),
+            "note": p["note"],
+        })
+    return out
+
+
 def render(conn: sqlite3.Connection, start: dt.date, end: dt.date) -> str:
     rows = conn.execute(
         "SELECT day, source, model, SUM(input) i, SUM(cache_write) cw,"
@@ -121,6 +182,20 @@ def render(conn: sqlite3.Connection, start: dt.date, end: dt.date) -> str:
             actual = f"  paid {_usd(paid):>8}" + (f"  x{(v or 0) / paid:.1f}" if paid else "")
         lines.append(f"  {provider:<12} value {_usd(v or 0):>10}  list fee {_usd(fee):>8}"
                      f"{ratio}{actual}{note}")
+    creds = credit_balances(conn, end)
+    if creds:
+        lines.append("")
+        lines.append("Credits: cumulative spend in credit period vs pool")
+        for c in creds:
+            pln = (f" ({c['remaining_pln_grosze'] / 100:,.2f} PLN)"
+                   if c["remaining_pln_grosze"] is not None else "")
+            expiry = (f"expired {c['expires_on']}" if c["expired"]
+                      else f"expires {c['expires_on']} ({c['days_left']}d left)")
+            note = " *" if c["unpriced_rows"] else ""
+            lines.append(
+                f"  {c['name']:<24} left {_usd(c['remaining_usd_micros']):>9}{pln}"
+                f"  used {_usd(c['used_usd_micros']):>9} / {_usd(c['total_usd_micros']):>9}"
+                f" ({c['used_pct']:.1f}%)  {expiry}{note}")
     lines.append("")
     lines.append("reason = reasoning tokens, a part of output (Codex only). "
                  "n/a = no price in ccusage; * = some rows have no price.")

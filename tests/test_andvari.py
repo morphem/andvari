@@ -234,3 +234,57 @@ def test_past_day_without_price_is_filled_later(conn):
     s = upsert(conn, [make("2026-11-10", 1500)], TODAY, "m", "p")
     assert s.updated == 1
     assert stored(conn, "2026-11-10", "claude-opus-5-5")["cost_usd_micros"] == 1500
+
+
+# --- credits -----------------------------------------------------------------
+
+def test_credit_balance_counts_only_credit_rows_in_window_and_converts_pln(conn):
+    rows = [
+        Row("2026-11-19", "opencode", "gemini-4-neon", 1, 0, 0, 1, None, 5_000_000),   # before start
+        Row("2026-11-20", "opencode", "gemini-4-neon", 1, 0, 0, 1, None, 12_500_000),  # inside
+        Row("2026-11-25", "opencode", "gemini-4-neon", 1, 0, 0, 1, None, 100_042_508), # inside
+        Row("2026-11-25", "antigravity", "gemini-4-neon", 1, 0, 0, 1, None, 9_000_000), # subscription
+        Row("2026-11-25", "opencode", "gemini-4-pro", 1, 0, 0, 1, None, None),         # unpriced credit
+        Row("2027-02-19", "opencode", "gemini-4-neon", 1, 0, 0, 1, None, 7_000_000),   # after expiry
+    ]
+    upsert(conn, rows, dt.date(2026, 11, 25), "lab-host", "krzysztof")
+    (cred,) = report.credit_balances(conn, dt.date(2026, 11, 25))
+    assert cred["provider"] == "google"
+    assert cred["name"] == "Google Cloud Free Trial"
+    assert cred["total_usd_micros"] == 300_000_000
+    assert cred["ledger_used_usd_micros"] == 112_542_508
+    assert cred["used_usd_micros"] == 112_542_508
+    assert cred["remaining_usd_micros"] == 187_457_492
+    assert cred["used_pct"] == 37.51
+    assert cred["remaining_pct"] == 62.49
+    assert cred["days_total"] == 90 and cred["days_left"] == 85 and not cred["expired"]
+    assert cred["unpriced_rows"] == 1
+    assert cred["total_pln_grosze"] == 122_898
+    assert cred["used_pln_grosze"] == 46_104
+    assert cred["remaining_pln_grosze"] == 76_794
+
+
+def test_credit_balance_adjustment_clamping_and_expiry(conn):
+    upsert(conn, [
+        Row("2026-11-25", "opencode", "gemini-4-neon", 1, 0, 0, 1, None, 290_000_000),
+    ], dt.date(2026, 11, 25), "lab-host", "krzysztof")
+    conn.execute("UPDATE credit_pool SET adjustment_usd_micros = 25000000 WHERE provider = 'google'")
+    conn.commit()
+    (over,) = report.credit_balances(conn, dt.date(2027, 2, 18))
+    assert over["used_usd_micros"] == 315_000_000
+    assert over["remaining_usd_micros"] == 0
+    assert over["used_pct"] == 100.0 and over["remaining_pct"] == 0.0
+    assert over["days_left"] == 0 and not over["expired"]
+    (expired,) = report.credit_balances(conn, dt.date(2027, 2, 19))
+    assert expired["days_left"] == 0 and expired["expired"]
+    assert report.credit_balances(conn, dt.date(2026, 11, 19)) == []
+
+
+def test_report_includes_credits_section(conn):
+    upsert(conn, [
+        Row("2026-11-25", "opencode", "gemini-4-neon", 1, 0, 0, 1, None, 50_000_000),
+    ], dt.date(2026, 11, 25), "lab-host", "krzysztof")
+    text = report.render(conn, dt.date(2026, 11, 20), dt.date(2026, 11, 25))
+    assert "Credits: cumulative spend in credit period vs pool" in text
+    assert "Google Cloud Free Trial" in text
+    assert "$250.00" in text and "1,024.15 PLN" in text and "85d left" in text

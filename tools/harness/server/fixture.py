@@ -128,6 +128,17 @@ def build(path: str, today: dt.date, empty: bool = False) -> dict:
             " (provider, name, fee_usd_micros, valid_from, note, paid_usd_micros)"
             " VALUES ('google', 'Google AI Pro', 19990000, ?, 'Synthetic discount', 9764000)",
             (day,))
+        # Keep one active credit pool relative to today regardless of calendar date.
+        conn.execute("DELETE FROM credit_pool")
+        conn.execute(
+            "INSERT INTO credit_pool"
+            " (provider, name, total_usd_micros, adjustment_usd_micros,"
+            "  started_on, expires_on, pln_per_usd_micros, note)"
+            " VALUES ('google', 'Google Cloud Free Trial', 300000000, 0, ?, ?, 4096600,"
+            " 'Synthetic free trial')",
+            ((today - dt.timedelta(days=5)).isoformat(),
+             (today + dt.timedelta(days=85)).isoformat()))
+        conn.commit()
         _quota(conn)
     summary = _summary(conn, today)
     conn.close()

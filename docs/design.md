@@ -53,6 +53,9 @@ If that reader fails, the server records the error without blocking the other so
   Future override when ccusage has no price or a wrong one (today: `gpt-6.2-*`).
 - `plan` — `(provider, name, valid_from)` → monthly list fee, optional paid fee and a note.
   Both fees use integer micro-dollars. NULL means the ledger uses the list fee.
+- `credit_pool` — `(provider, name, started_on)` → total grant in micro-dollars, optional
+  `adjustment_usd_micros` offset for external spend, expiry date, and optional PLN/USD rate in
+  micro-PLN. The dashboard shows remaining USD/PLN balance and days left beside the quota strip.
 
 Prices stay apart from facts in principle. In step 1 the cost comes from ccusage at ingest time
 and is frozen: a past row keeps its cost unless its tokens change. Today and yesterday are

@@ -3,7 +3,7 @@
 import datetime as dt
 import sqlite3
 
-from .report import plan_fees
+from .report import credit_balances, plan_fees
 
 TOKENS = ("input", "cache_write", "cache_read", "output", "reasoning")
 
@@ -62,3 +62,8 @@ def subscriptions(conn: sqlite3.Connection, start: dt.date, end: dt.date) -> lis
             "value_is_lower_bound": bool(v and v["unpriced"]),
         })
     return out
+
+
+def credits(conn: sqlite3.Connection, today: dt.date) -> list[dict]:
+    """Return active credit pools with cumulative spend and remaining balance."""
+    return credit_balances(conn, today)
