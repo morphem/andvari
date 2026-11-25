@@ -15,9 +15,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from . import db, ingest, insights, queries, report
 
@@ -25,12 +25,18 @@ log = logging.getLogger("andvari")
 WEB_DIR = Path(os.environ.get("ANDVARI_WEB_DIR") or Path(__file__).parent.parent / "web")
 INTERVAL_S = int(os.environ.get("ANDVARI_INTERVAL_S", "3600"))
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+UTC_TIMESTAMP_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+                              r"(?:\.[0-9]{1,6})?(?:Z|\+00:00)")
 # Writes go one at a time: upsert reads a row, then writes it.
 WRITE_LOCK = threading.Lock()
 
 
 def today() -> dt.date:
     return dt.datetime.now(ZoneInfo(ingest.TIMEZONE)).date()
+
+
+def _utc_text(timestamp: dt.datetime) -> str:
+    return timestamp.isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 
 # --- spaces: whose agent logs the loop reads ----------------------------------
@@ -152,6 +158,22 @@ def text_report(days: str = "7", week: bool = False):
         conn.close()
 
 
+@app.get("/api/quota")
+def get_quota():
+    """Read the latest stored quota windows."""
+    conn = db.connect()
+    try:
+        rows = conn.execute("""
+            SELECT * FROM quota_window
+            ORDER BY CASE provider WHEN 'anthropic' THEN 1 WHEN 'openai' THEN 2
+                                   WHEN 'google' THEN 3 ELSE 4 END,
+                     provider, pool, window_min, machine, person
+        """)
+        return {"windows": [dict(row) for row in rows], "now": _utc_text(dt.datetime.now(dt.UTC))}
+    finally:
+        conn.close()
+
+
 @app.get("/api/insights")
 def get_insights():
     """Ranked facts for the page intro (Polish text), computed from the DB."""
@@ -221,6 +243,71 @@ def ingest_rows(body: IngestBody, authorization: str | None = Header(None)):
         conn.close()
     return {"inserted": s.inserted, "updated": s.updated,
             "unchanged": s.unchanged, "frozen": s.frozen}
+
+
+# --- quota ingest (separate key) ---------------------------------------------
+
+class QuotaWindow(BaseModel):
+    provider: str = Field(pattern=NAME_RE.pattern)
+    pool: str = Field(pattern=NAME_RE.pattern)
+    window_min: int = Field(gt=0, le=2**63 - 1, strict=True)
+    used_pct: float = Field(ge=0, le=100, strict=True, allow_inf_nan=False)
+    resets_at: str | None = None
+    observed_at: str
+    source: str = Field(pattern=NAME_RE.pattern)
+    plan_label: str | None = Field(None, min_length=1, max_length=128)
+
+    @field_validator("resets_at", "observed_at")
+    @classmethod
+    def utc_timestamp(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if UTC_TIMESTAMP_RE.fullmatch(value):
+            try:
+                return _utc_text(dt.datetime.fromisoformat(value))
+            except ValueError:
+                pass
+        raise ValueError("Use an ISO-8601 date and time in UTC.")
+
+
+class QuotaBody(BaseModel):
+    machine: str = Field(pattern=NAME_RE.pattern)
+    person: str = Field(pattern=NAME_RE.pattern)
+    windows: list[QuotaWindow] = Field(max_length=10000)
+
+
+def _require_quota_key(x_quota_key: str | None = Header(None), x_api_key: str | None = Header(None)):
+    path = Path(os.environ.get("ANDVARI_QUOTA_KEY_FILE", "/data/secrets/quota_key"))
+    try:
+        key = path.read_text().strip()
+    except (OSError, UnicodeError):
+        key = ""
+    if not key:
+        raise HTTPException(503, "The server has no quota key.")
+    given = x_quota_key if x_quota_key is not None else x_api_key
+    if not hmac.compare_digest((given or "").encode(), key.encode()):
+        raise HTTPException(401, "Invalid quota key.")
+
+
+async def _quota_body(request: Request) -> QuotaBody:
+    try:
+        return QuotaBody.model_validate_json(await request.body())
+    except ValidationError as error:
+        # An invalid number such as Infinity must not appear in the JSON error response.
+        raise HTTPException(422, error.errors(include_url=False, include_context=False,
+                                              include_input=False)) from None
+
+
+@app.post("/api/quota/ingest", dependencies=[Depends(_require_quota_key)])
+def ingest_quota(body: QuotaBody = Depends(_quota_body)):
+    conn = db.connect()
+    try:
+        with WRITE_LOCK:
+            accepted = db.upsert_quota(conn, body.machine, body.person,
+                                       [window.model_dump() for window in body.windows])
+        return {"accepted": accepted}
+    finally:
+        conn.close()
 
 
 # --- page ---------------------------------------------------------------------

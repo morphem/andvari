@@ -16,8 +16,8 @@
 #   6. update     — Unraid's update_container pulls the image and recreates the container
 #   7. smoke      — health, the Authelia door on the public URL, a neighbour app
 #
-# Settings live in the Unraid template (unraid/my-andvari.xml). The ingest key lives in
-# /mnt/user/appdata/andvari/secrets/ingest_key (600, 99:100); step 5 makes it once.
+# Settings are in the Unraid template (unraid/my-andvari.xml). Step 5 creates each ingest key
+# under /mnt/user/appdata/andvari/secrets/ with mode 600 and owner 99:100.
 
 set -euo pipefail
 
@@ -101,7 +101,7 @@ fi
 step "4/7 Container image (GitHub builds ghcr :latest from main)"
 wait_for_run "$PUBLISH_WORKFLOW" "$SHA" "image publish" "main"
 
-step "5/7 Template, SWAG vhost, key + backup /data (always BEFORE the update)"
+step "5/7 Template, SWAG vhost, keys + backup /data (always BEFORE the update)"
 for arg in "$@"; do
   case "$arg" in
     --template)
@@ -115,15 +115,21 @@ for arg in "$@"; do
   esac
 done
 ssh "$SERVER" "test -f $TEMPLATE" || die "no Unraid template on the server: run with --template"
+r=$(swag "$APP_HOST" "/api/quota/ingest")
+[ "${r%% *}" = "404" ] || die "SWAG does not block quota ingest: run with --swag"
 ssh "$SERVER" bash -s <<REMOTE | sed 's/^/    /'
 set -euo pipefail
 install -d -o 99 -g 100 $DATA_DIR $DATA_DIR/backups
 install -d -m 700 -o 99 -g 100 $DATA_DIR/secrets
-if [ ! -s $DATA_DIR/secrets/ingest_key ]; then
-  (umask 077; head -c 32 /dev/urandom | base64 | tr -d '/+=\n' > $DATA_DIR/secrets/ingest_key)
-  chown 99:100 $DATA_DIR/secrets/ingest_key
-  echo "new ingest key made in $DATA_DIR/secrets/ingest_key"
-fi
+for key in ingest_key quota_key; do
+  path=$DATA_DIR/secrets/\$key
+  if [ ! -s "\$path" ]; then
+    (umask 077; head -c 32 /dev/urandom | base64 | tr -d '/+=\n' > "\$path")
+    chmod 600 "\$path"
+    chown 99:100 "\$path"
+    echo "Created \$path"
+  fi
+done
 if [ -f $DATA_DIR/andvari.sqlite ] && docker inspect -f '{{.State.Running}}' $APP_NAME 2>/dev/null | grep -q true; then
   # Online backup through SQLite itself, so a write in progress cannot tear the copy.
   docker exec $APP_NAME python -c "import sqlite3,sys; s=sqlite3.connect('/data/andvari.sqlite'); d=sqlite3.connect(sys.argv[1]); s.backup(d); d.close(); print(sys.argv[1], s.execute('select count(*) from usage_daily').fetchone()[0], 'rows')" \

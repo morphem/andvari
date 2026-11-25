@@ -5,7 +5,8 @@ day and per week, split by source, provider and model, with the price that was v
 
 Andvari reads Claude Code, Codex, OpenCode and optional Antigravity logs from `lab-host`.
 It stores daily rows in SQLite. The docker-host container runs an hourly import and serves a
-dashboard, a JSON API and an ingest API for other apps.
+dashboard, a JSON API and an ingest API for other apps. The dashboard also shows the latest
+5-hour and weekly subscription quota windows from `lab-host`.
 
 ## Deployed (docker-host)
 
@@ -14,7 +15,7 @@ dashboard, a JSON API and an ingest API for other apps.
 | Page (Authelia 2FA, group `admins`, no LAN bypass) | https://andvari.example.com (needs `andvari` in SWAG `SUBDOMAINS` for its certificate: see open items) |
 | LAN (page, JSON API, ingest API; no login) | http://192.168.1.10:4195 |
 | Container | `andvari`, image `ghcr.io/morphem/andvari:latest`, template `unraid/my-andvari.xml` |
-| Data | `/mnt/user/appdata/andvari/andvari.sqlite`; ingest key `/mnt/user/appdata/andvari/secrets/ingest_key` (600, 99:100) |
+| Data | `/mnt/user/appdata/andvari/andvari.sqlite`; keys `secrets/ingest_key` and `secrets/quota_key` in the same appdata directory (600, 99:100) |
 | Backups | `/mnt/user/appdata/andvari/backups/` (made by `deploy.sh` before each update) |
 | SWAG vhost | `deploy/andvari.subdomain.conf` → `appdata/swag/nginx/proxy-confs/` |
 | Authelia rule | homelab `unraid/sso/authelia/configuration.yml` (`andvari.example.com`, two_factor, `group:admins`) |
@@ -42,6 +43,9 @@ copies the SWAG vhost and reloads SWAG. Repo: https://github.com/morphem/andvari
 GHCR package is public, like lab and brokkr, because Unraid pulls without credentials; the image
 holds code only (no usage data, no keys).
 
+For the first 0.8.0 deploy, use `./deploy.sh --template --swag`. SWAG must answer 404 for the
+quota ingest path before the script updates the container. Step 5 creates the separate quota key.
+
 Server (`andvari/server.py`):
 
 - **Hourly loop** (no cron): `ANDVARI_SPACES` lists spaces as comma-separated `machine:person:/root`
@@ -52,6 +56,7 @@ Server (`andvari/server.py`):
 - `GET /api/usage?days=7|30|all` or `?week=true`: daily rows (day, source, provider, model),
   totals and subscription value at API list price vs pro-rated list and paid plan fees.
 - `GET /api/report?…`: the same text as `andvari report`.
+- `GET /api/quota`: `{"windows": [...], "now": "<UTC timestamp>"}` from SQLite. No provider calls.
 - `GET /api/insights`: 5–7 ranked facts for the page intro (`andvari/insights.py`):
   headline and detail in Polish, a small figure, and a `focus` (period, grain, split, chart,
   optional day and filter) that the page applies on "Pokaż mi". Deterministic rules on the
@@ -82,6 +87,52 @@ port; SWAG answers 404 for this path. Body:
   it by hand after a session there — it skips Claude messages already in the lab logs). Huginn
   and Brokkr later.
 
+### Quota API and local collector
+
+`POST /api/quota/ingest` takes `X-Quota-Key` (or `X-Api-Key`), not the daily ingest key.
+Use the LAN port. SWAG answers 404. The server reads `ANDVARI_QUOTA_KEY_FILE`, which defaults
+to `/data/secrets/quota_key`.
+
+```json
+{"machine": "lab-host", "person": "krzysztof", "windows": [
+  {"provider": "openai", "pool": "codex", "window_min": 300, "used_pct": 9,
+   "resets_at": "2026-11-26T00:00:01Z", "observed_at": "2026-11-25T20:00:00Z",
+   "source": "codex", "plan_label": "ChatGPT Plus"}
+]}
+```
+
+The server accepts up to 10 000 windows per request. Use UTC timestamps with `Z` or `+00:00`.
+`resets_at` and `plan_label` may be null or absent. The API returns `{"accepted": N}`.
+It skips older observations. Status codes: 401 invalid key, 422 invalid body, 503 no server key.
+
+Run the collector in **`lab-host`**, not in the Andvari container. Copy the quota key to
+`~/.config/andvari_quota_key` with mode 600. Use `ANDVARI_QUOTA_KEY_FILE` for another path.
+The default URL is `http://192.168.1.10:4195/api/quota/ingest`. Set `ANDVARI_QUOTA_URL` to change it.
+Use HTTP only on a trusted network. The collector does not follow redirects.
+
+```sh
+python3 -m andvari.quota_collector --once
+python3 -m andvari.quota_collector --once --google --force-google
+python3 -m andvari.quota_collector --watch  # in tmux
+```
+
+Without a source option, the collector checks all three providers. Use `--codex`, `--claude`,
+or `--google` to select sources. The collector also runs as `python3 andvari/quota_collector.py`.
+Watch mode checks local files every 15 seconds and sends only new observations.
+
+- **Codex:** reads quota events from the newest session files. This read makes no network calls.
+- **Claude Code:** pass the [status line JSON](https://code.claude.com/docs/en/statusline) to
+  `python3 /absolute/path/to/andvari/andvari/quota_collector.py --claude-statusline` on stdin.
+  If there is an existing status line, pass a copy of its input. The collector prints nothing.
+  It saves only quota fields to `~/.local/share/andvari-quota/claude.json` with mode 600.
+  Add `--push` to start a detached upload. Otherwise, use `--watch` or `--once` to upload.
+- **Google:** needs the authenticated `agy` CLI in `PATH`. It checks the latest conversation DB
+  modification time before running `/usage`. A probe starts a five-minute cooldown, even on
+  error. `--force-google` ignores the cooldown and modification time for one run.
+
+The directory `~/.local/share/andvari-quota` holds the last probe and upload state.
+The dashboard does not infer remaining quota after a reset. It waits for another observation.
+
 ## How to run
 
 ```sh
@@ -109,6 +160,7 @@ ANDVARI_LOOP=0 uv run uvicorn andvari.server:app --port 4199   # page + API on t
   - `price`: per-1M prices in micro-dollars with `valid_from`. Empty: the future override of
     ccusage's prices.
   - `plan`: monthly list fee and optional `paid_usd_micros` with `valid_from` (see below).
+  - `quota_window`: the latest observation per machine, person, provider, pool, and window length.
 
 Query it directly, for example:
 
@@ -123,9 +175,9 @@ python3 -c "import sqlite3, os; c = sqlite3.connect(os.path.expanduser(
 
 ## Decisions (owner, 2026-11-21)
 
-- **Reader = [ccusage](https://github.com/ccusage/ccusage) 20.0.51 (MIT),** installed at
-  `~/.local/bin/ccusage`. Andvari calls `ccusage {claude,codex,opencode,antigravity} daily --json
-  -z Europe/Warsaw` and does not parse the session logs itself. ccusage dedupes
+- **Usage reader = [ccusage](https://github.com/ccusage/ccusage) 20.0.51 (MIT),** installed at
+  `~/.local/bin/ccusage`. The daily import calls `ccusage {claude,codex,opencode,antigravity} daily
+  --json -z Europe/Warsaw`. It does not parse the session logs itself. ccusage dedupes
   Claude streaming lines (checked: its cache-read totals match a dedupe on
   `message.id` + `requestId`).
 - **Token kinds stay apart.** `input` is fresh input only (no cache). For Codex, `reasoning`
@@ -144,6 +196,7 @@ python3 -c "import sqlite3, os; c = sqlite3.connect(os.path.expanduser(
   free trial). Antigravity → Google AI Pro subscription, including usage from partner models.
 - **Plans** (seed in `andvari/db.py`): From 2026-11-01, the monthly list fees are 20 USD for
   Claude Pro, 20 USD for ChatGPT Plus (not confirmed by the owner), and 10 USD for OpenCode Go.
+  The Codex quota payload reports plan type `plus` for ChatGPT Plus.
   Google AI Pro costs 19.99 USD/month at US list price from 2026-11-25. The owner paid 480 PLN
   for one year upfront: 40 PLN/month or 9.764 USD/month at the 2026-11-25 NBP Table A rate of
   4.0966 PLN/USD. The paid fee applies until 2027-11-25, exclusive. The ledger uses the list

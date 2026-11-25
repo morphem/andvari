@@ -71,6 +71,21 @@
   .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; scroll-margin-top: 12px; min-width: 0; }
   .card-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  #quota { margin-bottom: 12px; }
+  #quota h2 { margin-bottom: 8px; }
+  .quota-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 10px; }
+  .quota-card { display: flex; flex-direction: column; gap: 8px; }
+  .quota-card h3 { margin: 0; font-size: .95rem; }
+  .quota-heading, .quota-label { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 8px; }
+  .quota-label { font-size: .85rem; }
+  .quota-pool { overflow-wrap: anywhere; }
+  .quota-meter { appearance: none; display: block; inline-size: 100%; block-size: 8px; margin: 3px 0 1px;
+                 background: var(--bar); border-radius: 4px; }
+  .quota-meter::-webkit-meter-bar { block-size: 100%; border: 0; border-radius: 4px; background: var(--bar); }
+  .quota-meter::-webkit-meter-optimum-value { background: var(--accent-ink); border-radius: 4px; }
+  .quota-meter::-moz-meter-bar { background: var(--accent-ink); border-radius: 4px; }
+  .quota-meter[aria-hidden="true"] { opacity: .45; }
+  .quota-age { margin: auto 0 0; padding-top: 6px; border-top: 1px solid var(--line); }
   .kpi .label { color: var(--muted); font-size: .8rem; display: flex; align-items: center; gap: 6px; }
   .kpi .value { font: 600 1.25rem/1.3 var(--mono); font-variant-numeric: tabular-nums; color: var(--fg); }
   .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
@@ -174,6 +189,11 @@
       <button class="btn primary" id="next">Dalej →</button>
     </div>
     <p class="visually-hidden" role="status" aria-live="polite" id="story-status"></p>
+  </section>
+
+  <section id="quota" hidden>
+    <h2>Limity okien</h2>
+    <div class="quota-cards" id="quota-cards"></div>
   </section>
 
   <div class="filter" id="filter"><span class="chip"><span id="filter-text"></span><button id="filter-clear" aria-label="Usuń filtr">✕</button></span></div>
@@ -578,6 +598,72 @@ function renderTable(rows, tot) {
 
 function renderAll() { renderCalendar(); render(); }
 
+// --- quota snapshot ---------------------------------------------------------------
+const quota = document.getElementById("quota");
+const providerNames = new Map([["anthropic", "Anthropic"], ["openai", "OpenAI"], ["google", "Google"]]);
+const poolNames = new Map([["gemini", "Gemini"], ["3p", "Claude i GPT"]]);
+const quotaPct = new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 2 });
+let quotaClock = 0, quotaSeq = 0;
+
+function quotaDuration(minutes) {
+  const days = Math.floor(minutes / 1440), hours = Math.floor(minutes / 60) % 24, mins = minutes % 60;
+  if (days) return `${days} ${days === 1 ? "dzień" : "dni"}${hours ? ` ${hours} h` : ""}`;
+  if (hours) return `${hours} h${mins ? ` ${mins} min` : ""}`;
+  return `${mins} min`;
+}
+
+function updateQuotaTimes() {
+  if (quota.hidden || document.hidden) return;
+  const now = quotaClock + performance.now();
+  for (const row of quota.querySelectorAll(".quota-window")) {
+    const reset = Date.parse(row.dataset.reset);
+    const stale = reset <= now;
+    const status = stale ? "po resecie · brak nowego odczytu"
+      : reset > now ? `reset za ${quotaDuration(Math.ceil((reset - now) / 60000))}` : "brak daty resetu";
+    row.querySelector(".quota-remaining").hidden = stale;
+    const meter = row.querySelector("meter");
+    if (stale) meter.setAttribute("aria-hidden", "true"); else meter.removeAttribute("aria-hidden");
+    const text = row.querySelector(".quota-reset");
+    if (text.textContent !== status) text.textContent = status;
+  }
+  for (const age of quota.querySelectorAll(".quota-age")) {
+    const minutes = Math.floor((now - Date.parse(age.dateTime)) / 60000);
+    const text = minutes < 1 ? "odczyt przed chwilą" : `odczyt ${quotaDuration(minutes)} temu`;
+    if (age.textContent !== text) age.textContent = text;
+  }
+}
+
+function renderQuota({ windows, now }) {
+  quotaClock = Date.parse(now) - performance.now();
+  const providers = new Map();
+  for (const w of windows) {
+    if (!providers.has(w.provider)) providers.set(w.provider, new Map());
+    const rows = providers.get(w.provider), key = `${w.pool}:${w.window_min}`;
+    if (!rows.has(key) || w.observed_at > rows.get(key).observed_at) rows.set(key, w);
+  }
+  document.getElementById("quota-cards").innerHTML = [...providers].map(([provider, rows]) => {
+    const windows = [...rows.values()];
+    const pools = new Set(windows.map(w => w.pool));
+    const latest = windows.reduce((a, b) => a.observed_at >= b.observed_at ? a : b);
+    const name = providerNames.get(provider) || provider;
+    const items = windows.map(w => {
+      const label = w.window_min === 300 ? "5 h" : w.window_min === 10080 ? "7 dni" : `${w.window_min} min`;
+      const pool = pools.size > 1 ? poolNames.get(w.pool) || w.pool : "";
+      return `<div class="quota-window" data-reset="${esc(w.resets_at || "")}">
+        <div class="quota-label"><span><b>${label}</b>${pool ? ` <span class="muted quota-pool">· ${esc(pool)}</span>` : ""}</span>
+          <span class="quota-remaining">zostało ${quotaPct.format(100 - w.used_pct)}%</span></div>
+        <meter class="quota-meter" max="100" value="${w.used_pct}"
+               aria-label="${esc(`${name}: ${label}${pool ? ` · ${pool}` : ""} — wykorzystano`)}"></meter>
+        <div class="muted quota-reset"></div></div>`;
+    }).join("");
+    return `<article class="card quota-card">
+      <div class="quota-heading"><h3>${esc(name)}</h3><span class="muted">${esc(latest.plan_label || "")}</span></div>
+      ${items}<time class="muted quota-age" datetime="${esc(latest.observed_at)}"></time></article>`;
+  }).join("");
+  quota.hidden = !providers.size;
+  updateQuotaTimes();
+}
+
 // --- data ---------------------------------------------------------------------------
 async function getJson(url) {
   const res = await fetch(url, { credentials: "same-origin" });
@@ -594,6 +680,13 @@ async function refresh() {
   state.data = data; render();
 }
 async function refreshAll() { state.all = await getJson("api/usage?days=all"); renderCalendar(); }
+async function refreshQuota() {
+  const mine = ++quotaSeq;
+  try {
+    const data = await getJson("api/quota");
+    if (mine === quotaSeq) renderQuota(data);
+  } catch (e) {} // A quota read error must not block the charts or erase the last snapshot.
+}
 async function loadStatus() {
   try {
     const s = await getJson("api/status");
@@ -628,8 +721,12 @@ document.getElementById("theme").addEventListener("click", () => {
   document.documentElement.dataset.theme = next; store("andvari.theme", next); renderAll();
 });
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) Promise.all([refresh(), refreshAll()]).then(loadStatus).catch(showError);
+  if (!document.hidden) {
+    updateQuotaTimes();
+    Promise.all([refresh(), refreshAll(), refreshQuota()]).then(loadStatus).catch(showError);
+  }
 });
+setInterval(updateQuotaTimes, 15000);
 
 // --- intro story: one insight per slide ---------------------------------------------
 const intro = document.getElementById("intro"), track = document.getElementById("track");
@@ -816,7 +913,7 @@ async function loadInsights() {
 
 if (!window.echarts) showError(new Error("Nie udało się wczytać ECharts (cdn.jsdelivr.net)."));
 loadInsights();
-Promise.all([refresh(), refreshAll()]).then(loadStatus).catch(showError);
+Promise.all([refresh(), refreshAll(), refreshQuota()]).then(loadStatus).catch(showError);
 </script>
 </body>
 </html>

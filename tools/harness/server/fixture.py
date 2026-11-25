@@ -12,7 +12,8 @@ What it holds (the stories the cases rely on):
 - a model that went quiet: gemini-3-pro, last used 20 days ago (a filter insight);
 - some unpriced rows (gpt-6.2-astra, cost NULL);
 - days with no use at all;
-- the seeded plans and a Google AI Pro discount active on the day of the test.
+- the seeded plans and a Google AI Pro discount active on the day of the test;
+- quota windows for three providers, including an expired reset.
 """
 
 import datetime as dt
@@ -70,6 +71,29 @@ def _row(rng: random.Random, day: str, model: str, scale: float) -> Row:
     return Row(day, source, model, fresh, cache_write, cache_read, output, reasoning, cost)
 
 
+def _quota(conn: sqlite3.Connection) -> None:
+    now = dt.datetime.now(dt.UTC)
+    entries = [
+        ("anthropic", "claude", 300, 9, 270, 2, "claude", "Claude Pro"),
+        ("anthropic", "claude", 10080, 43, 4150, 2, "claude", "Claude Pro"),
+        ("openai", "codex", 300, 86, -20, 183, "codex", "ChatGPT Plus"),
+        ("openai", "codex", 10080, 56, 3900, 183, "codex", "ChatGPT Plus"),
+        ("google", "gemini", 300, 0.10, 269, 3, "antigravity", "Google AI Pro"),
+        ("google", "gemini", 10080, 0.03, 7900, 3, "antigravity", "Google AI Pro"),
+        ("google", "3p", 300, 7, None, 3, "antigravity", "Google AI Pro"),
+    ]
+
+    def at(minutes: int) -> str:
+        return (now + dt.timedelta(minutes=minutes)).isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+    db.upsert_quota(conn, "lab-host", "krzysztof", [
+        dict(provider=provider, pool=pool, window_min=window, used_pct=used,
+             resets_at=at(reset) if reset is not None else None, observed_at=at(-age),
+             source=source, plan_label=plan)
+        for provider, pool, window, used, reset, age, source, plan in entries
+    ])
+
+
 def build(path: str, today: dt.date, empty: bool = False) -> dict:
     """Write the synthetic ledger to `path` and say what it holds."""
     conn = db.connect(path)
@@ -104,7 +128,7 @@ def build(path: str, today: dt.date, empty: bool = False) -> dict:
             " (provider, name, fee_usd_micros, valid_from, note, paid_usd_micros)"
             " VALUES ('google', 'Google AI Pro', 19990000, ?, 'Synthetic discount', 9764000)",
             (day,))
-        conn.commit()
+        _quota(conn)
     summary = _summary(conn, today)
     conn.close()
     return summary

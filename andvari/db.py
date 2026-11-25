@@ -58,11 +58,26 @@ CREATE TABLE IF NOT EXISTS plan (
     paid_usd_micros INTEGER,
     PRIMARY KEY (provider, name, valid_from)
 );
+
+-- Latest quota observation per machine, person, provider, pool and window length.
+CREATE TABLE IF NOT EXISTS quota_window (
+    machine    TEXT    NOT NULL,
+    person     TEXT    NOT NULL,
+    provider   TEXT    NOT NULL,
+    pool       TEXT    NOT NULL,
+    window_min INTEGER NOT NULL,
+    used_pct   REAL    NOT NULL,
+    resets_at  TEXT,
+    observed_at TEXT   NOT NULL,
+    source     TEXT    NOT NULL,
+    plan_label TEXT,
+    PRIMARY KEY (machine, person, provider, pool, window_min)
+);
 """
 
 # The owner did not confirm the ChatGPT Plus fee.
 PLAN_SEED = [
-    ("openai", "ChatGPT Plus", 20_000_000, "2026-11-01", "covers Codex; fee not confirmed", None),
+    ("openai", "ChatGPT Plus", 20_000_000, "2026-11-01", "covers Codex", None),
     ("anthropic", "Claude Pro", 20_000_000, "2026-11-01", "covers Claude Code", None),
     ("opencode-go", "OpenCode Go", 10_000_000, "2026-11-01", "covers opencode-go models (glm-*)", None),
     ("google", "Google AI Pro", 19_990_000, "2026-11-25",
@@ -119,5 +134,27 @@ def connect(path: Path | str | None = None) -> sqlite3.Connection:
         "INSERT OR IGNORE INTO plan"
         " (provider, name, fee_usd_micros, valid_from, note, paid_usd_micros)"
         " VALUES (?, ?, ?, ?, ?, ?)", PLAN_SEED)
+    conn.execute(
+        "UPDATE plan SET note = 'covers Codex'"
+        " WHERE provider = 'openai' AND name = 'ChatGPT Plus' AND valid_from = '2026-11-01'"
+        " AND note = 'covers Codex; fee not confirmed'")
     conn.commit()
     return conn
+
+
+def upsert_quota(conn: sqlite3.Connection, machine: str, person: str, windows: list[dict]) -> int:
+    """Store observations with UTC timestamps in fixed-width ISO format."""
+    with conn:
+        cursor = conn.executemany("""
+            INSERT INTO quota_window
+                (machine, person, provider, pool, window_min, used_pct,
+                 resets_at, observed_at, source, plan_label)
+            VALUES (:machine, :person, :provider, :pool, :window_min, :used_pct,
+                    :resets_at, :observed_at, :source, :plan_label)
+            ON CONFLICT (machine, person, provider, pool, window_min) DO UPDATE SET
+                used_pct = excluded.used_pct, resets_at = excluded.resets_at,
+                observed_at = excluded.observed_at, source = excluded.source,
+                plan_label = excluded.plan_label
+            WHERE excluded.observed_at >= quota_window.observed_at
+        """, ({**window, "machine": machine, "person": person} for window in windows))
+    return cursor.rowcount

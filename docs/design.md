@@ -25,7 +25,7 @@ never pass through it. So the ledger reads the session logs.
 
 ## Sources (via ccusage)
 
-ccusage 20.0.51 (MIT) reads these; Andvari does not parse them:
+ccusage 20.0.51 (MIT) reads usage from these sources:
 
 - Claude Code: `~/.claude/projects/**/*.jsonl` (deduped on message id + request id).
   Retention: `cleanupPeriodDays` = 3650, so history is kept.
@@ -71,6 +71,28 @@ See the [plan details](../README.md#decisions-owner-2026-11-21) for the Google A
 **Database: SQLite.** A few hundred rows a year at daily grain; DuckDB can open the same file
 for heavy analysis. No Postgres, Timescale, Influx or ClickHouse.
 
+## Subscription quota windows (step 2)
+
+Daily usage and quota are separate. `quota_window` stores the latest observation per machine,
+person, provider, pool, and window length. Equal timestamps may replace a row. Older timestamps
+do not replace a row. The server normalizes the observed and reset times to UTC before storage.
+SQLite compares the fixed-width timestamps during the upsert.
+
+The [collector](../andvari/quota_collector.py) runs in `lab-host`. It reads Codex quota
+events and the Claude Code status line. It does not extract token counts from either source.
+Google Antigravity uses `agy /usage` because the conversation DB does not report quota.
+The collector checks the conversation DB modification time and limits the probe rate.
+It excludes partner pools with no use and no active reset.
+
+The collector sends only quota fields, not prompts, transcripts, or provider credentials.
+It uses a separate key on the LAN ingest route. The server does not contact any provider.
+The quota API and the page are behind Authelia on the public name. SWAG blocks quota ingest.
+
+The quota strip shows one card per provider before the charts. If multiple machines report
+the same pool and window, the card shows the newest observation. Each footer shows the age of
+its latest observation. A reset time in the past means the last observation no longer describes
+the active window. The page dims that bar and hides the remaining quota until a new observation.
+
 ## Page intro (2026-11-22)
 
 The owner did not know what to look at on the page. On the first open each day, the page shows
@@ -98,4 +120,4 @@ result as an estimate.
 5. **Plan fees:** confirm the ChatGPT Plus fee; add plan changes as new `plan` rows.
 6. **Prices:** fill `price` for models ccusage cannot price; optionally a per-event table
    (`usage_event`, unique source key) if per-project or per-session splits are needed.
-7. Codex rate-limit percentages as their own series. Other machines (mini-pc) later.
+7. Quota collection from other machines (including mini-pc).

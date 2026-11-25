@@ -1,0 +1,432 @@
+import datetime as dt
+import fcntl
+import json
+import os
+import stat
+import subprocess
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import StringIO
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from andvari import db, server
+from andvari import quota_collector as collector
+
+KEY = "quota-test-key"
+HEADERS = {"X-Quota-Key": KEY}
+OBSERVED = "2026-11-25T20:00:00.000000Z"
+RESET = "2026-11-26T00:00:01.000000Z"
+
+
+def window(**overrides):
+    return dict(provider="openai", pool="codex", window_min=300, used_pct=9,
+                resets_at=RESET, observed_at=OBSERVED, source="codex", plan_label="ChatGPT Plus") | overrides
+
+
+def body(*windows, **overrides):
+    return {"machine": "lab-host", "person": "krzysztof", "windows": list(windows)} | overrides
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANDVARI_DB", str(tmp_path / "quota.sqlite"))
+    monkeypatch.setenv("ANDVARI_LOOP", "0")
+    monkeypatch.setenv("ANDVARI_SPACES", "lab-host:krzysztof:/logs/lab-host")
+    quota_key, ingest_key = tmp_path / "quota_key", tmp_path / "ingest_key"
+    quota_key.write_text(KEY + "\n")
+    ingest_key.write_text("daily-ingest-key\n")
+    monkeypatch.setenv("ANDVARI_QUOTA_KEY_FILE", str(quota_key))
+    monkeypatch.setenv("ANDVARI_INGEST_KEY_FILE", str(ingest_key))
+    with TestClient(server.app) as api:
+        yield api
+
+
+def test_db_migration_is_idempotent(tmp_path):
+    path = tmp_path / "old.sqlite"
+    conn = db.connect(path)
+    conn.execute("DROP TABLE quota_window")
+    conn.execute("UPDATE plan SET note = 'covers Codex; fee not confirmed' WHERE provider = 'openai'")
+    conn.commit()
+    conn.close()
+    conn = db.connect(path)
+    assert conn.execute("SELECT note FROM plan WHERE provider = 'openai'").fetchone()[0] == "covers Codex"
+    cols = conn.execute("PRAGMA table_info('quota_window')").fetchall()
+    assert [r["name"] for r in cols if r["pk"]] == ["machine", "person", "provider", "pool", "window_min"]
+    assert [r["name"] for r in cols if not r["notnull"]] == ["resets_at", "plan_label"]
+    assert db.upsert_quota(conn, "lab", "owner", [window()]) == 1
+    conn.close()
+    conn = db.connect(path)
+    assert conn.execute("SELECT COUNT(*) FROM quota_window").fetchone()[0] == 1
+    conn.close()
+
+
+def test_db_upsert_keeps_newer_observation():
+    conn = db.connect(":memory:")
+    assert db.upsert_quota(conn, "lab", "owner", [window()]) == 1
+    older = window(observed_at="2026-11-25T19:59:59.999999Z", used_pct=1, resets_at=None)
+    assert db.upsert_quota(conn, "lab", "owner", [older]) == 0
+    assert db.upsert_quota(conn, "other", "owner", [older]) == 1
+    assert db.upsert_quota(conn, "lab", "other", [older]) == 1
+    assert db.upsert_quota(conn, "lab", "owner", [window(used_pct=10)]) == 1
+    assert db.upsert_quota(conn, "lab", "owner",
+                           [window(observed_at="2026-11-25T20:00:00.000001Z", used_pct=11, resets_at=None)]) == 1
+    rows = conn.execute("SELECT * FROM quota_window ORDER BY machine, person").fetchall()
+    assert [(r["used_pct"], r["resets_at"]) for r in rows] == [(1, None), (11, None), (1, None)]
+    conn.close()
+
+
+def test_ingest_needs_separate_key(client):
+    payload = body(window())
+    for headers in ({}, {"Authorization": f"Bearer {KEY}"}, {"X-Quota-Key": "daily-ingest-key"},
+                    {"X-Api-Key": "wrong"}, {"X-Quota-Key": "wrong", "X-Api-Key": KEY}):
+        assert client.post("/api/quota/ingest", headers=headers, json=payload).status_code == 401
+    assert client.post("/api/quota/ingest", content="{").status_code == 401
+    assert client.post("/api/quota/ingest", headers={"X-Api-Key": KEY}, json=payload).json() == {"accepted": 1}
+
+
+def test_ingest_missing_or_empty_quota_key(client, tmp_path, monkeypatch):
+    missing = tmp_path / "missing"
+    monkeypatch.setenv("ANDVARI_QUOTA_KEY_FILE", str(missing))
+    for exists in (False, True):
+        if exists:
+            missing.write_text(" \n")
+        assert client.post("/api/quota/ingest", headers=HEADERS, json=body(window())).status_code == 503
+    assert client.get("/api/quota").status_code == 200
+
+
+@pytest.mark.parametrize("field,value", [
+    ("provider", ""), ("pool", "a pool"), ("source", ""), ("plan_label", "x" * 129),
+    ("window_min", 0), ("window_min", 2**63), ("window_min", True), ("window_min", "300"),
+    ("used_pct", -1), ("used_pct", 101), ("used_pct", True), ("used_pct", "9"),
+    ("observed_at", None), ("observed_at", 1795550795), ("observed_at", "2026-11-25"),
+    ("observed_at", "2026-11-25T19:00:00"), ("observed_at", "2026-11-25T20:00:00+01:00"),
+    ("resets_at", "2026-02-30T20:00:00Z"), ("resets_at", "2026-11-26T00:00:01+00:30"),
+])
+def test_ingest_validates_each_window_and_rejects_the_whole_batch(client, field, value):
+    response = client.post("/api/quota/ingest", headers=HEADERS,
+                           json=body(window(), window(**{field: value})))
+    assert response.status_code == 422
+    assert client.get("/api/quota").json()["windows"] == []
+
+
+@pytest.mark.parametrize("payload", [
+    {"machine": "", "person": "owner", "windows": []},
+    {"machine": "lab", "person": "BAD", "windows": []},
+    {"machine": "lab", "person": "owner", "windows": {}},
+    {"machine": "lab", "person": "owner"},
+])
+def test_ingest_validates_body(client, payload):
+    assert client.post("/api/quota/ingest", headers=HEADERS, json=payload).status_code == 422
+
+
+@pytest.mark.parametrize("value", ["NaN", "1e900", "Infinity", "{"])
+def test_invalid_json_and_nonfinite_numbers_return_422(client, value):
+    payload = json.dumps(body(window(used_pct="VALUE"))).replace('"VALUE"', value)
+    response = client.post("/api/quota/ingest", headers=HEADERS, content=payload)
+    assert response.status_code == 422
+    assert "input" not in response.json()["detail"][0]
+
+
+def test_get_and_ingest_normalize_timestamps_and_sort_windows(client):
+    assert client.get("/api/quota").json()["windows"] == []
+    several = body(window(provider="google", pool="gemini", source="antigravity"),
+                   window(provider="google", pool="3p", source="antigravity"),
+                   window(window_min=10080, resets_at=None),
+                   window(provider="anthropic", pool="claude", plan_label=None,
+                          source="claude", used_pct=0),
+                   window(observed_at="2026-11-25T20:00:00.1+00:00", used_pct=100))
+    assert client.post("/api/quota/ingest", headers=HEADERS, json=several).json() == {"accepted": 5}
+    old = body(window(observed_at="2026-11-25T20:00:00.09Z", used_pct=0))
+    assert client.post("/api/quota/ingest", headers=HEADERS, json=old).json() == {"accepted": 0}
+    data = client.get("/api/quota").json()
+    assert dt.datetime.fromisoformat(data["now"]).utcoffset() == dt.timedelta()
+    assert [(w["provider"], w["pool"], w["window_min"]) for w in data["windows"]] == [
+        ("anthropic", "claude", 300), ("openai", "codex", 300), ("openai", "codex", 10080),
+        ("google", "3p", 300), ("google", "gemini", 300),
+    ]
+    assert data["windows"][1] == {
+        "machine": "lab-host", "person": "krzysztof",
+        **window(observed_at="2026-11-25T20:00:00.100000Z", used_pct=100),
+    }
+    assert data["windows"][2]["resets_at"] is None
+    no_options = window(pool="other")
+    del no_options["resets_at"], no_options["plan_label"]
+    assert client.post("/api/quota/ingest", headers=HEADERS, json=body(no_options)).status_code == 200
+
+
+def codex_event(observed=OBSERVED, used=9.0):
+    return {"timestamp": observed, "payload": {"rate_limits": {
+        "limit_id": "codex", "plan_type": "plus",
+        "primary": {"used_percent": used, "window_minutes": 300, "resets_at": 1795550795},
+        "secondary": {"used_percent": 56.0, "window_minutes": 10080, "resets_at": 1795911742},
+    }}}
+
+
+def test_codex_reads_latest_event_not_latest_file_or_line(tmp_path):
+    sessions = tmp_path / "sessions" / "2026/11/25"
+    sessions.mkdir(parents=True)
+    older, newer = sessions / "a.jsonl", sessions / "b.jsonl"
+    older.write_text("\n".join([
+        json.dumps(codex_event()),
+        json.dumps(codex_event("2026-11-25T19:00:00Z", 8.0)),
+        '{"payload":{"rate_limits":',
+    ]))
+    newer.write_text(json.dumps(codex_event("2026-11-25T18:00:00Z", 7.0)) + "\n")
+    os.utime(older, (1000, 1000))
+    os.utime(newer, (1001, 1001))
+    rows = collector.read_codex(tmp_path)
+    assert rows == [
+        window(resets_at="2026-11-24T20:06:35.000000Z"),
+        window(window_min=10080, used_pct=56, resets_at="2026-11-29T00:22:22.000000Z"),
+    ]
+
+
+def test_codex_skips_files_outside_recent_set_and_reuses_cache(tmp_path, monkeypatch):
+    count = collector.RECENT_CODEX_FILES
+    for i in range(count + 1):
+        path = tmp_path / f"{i}.jsonl"
+        path.write_text(json.dumps(codex_event(f"2026-11-25T20:00:{count - i:02d}Z")))
+        os.utime(path, (1000 + i, 1000 + i))
+    reads = []
+    read = collector._read_codex_file
+    monkeypatch.setattr(collector, "_read_codex_file", lambda path: (reads.append(path.name), read(path))[1])
+    cache = {}
+    (first, _) = collector.read_codex(tmp_path, cache)
+    assert "0.jsonl" not in reads and len(reads) == count
+    assert first["observed_at"] == f"2026-11-25T20:00:{count - 1:02d}.000000Z"
+    collector.read_codex(tmp_path, cache)
+    assert len(reads) == count
+
+
+def claude_data():
+    return {"rate_limits": {
+        "five_hour": {"used_percentage": 21.5, "resets_at": 1795550795},
+        "seven_day": {"used_percentage": 51, "resets_at": "2026-11-26T01:00:01+01:00"},
+    }, "extra": "This field is not a quota observation."}
+
+
+def test_claude_parser_accepts_epoch_and_iso_resets():
+    rows = collector.parse_claude(claude_data(), OBSERVED)
+    assert [(w["window_min"], w["used_pct"], w["resets_at"]) for w in rows] == [
+        (300, 21.5, "2026-11-24T20:06:35.000000Z"), (10080, 51, RESET),
+    ]
+    assert {w["plan_label"] for w in rows} == {"Claude Pro"}
+    data = claude_data()
+    data["rate_limits"]["five_hour"]["resets_at"] = "not a timestamp"
+    data["rate_limits"]["seven_day"]["used_percentage"] = True
+    assert [(w["window_min"], w["resets_at"]) for w in collector.parse_claude(data, OBSERVED)] == [(300, None)]
+    assert collector.parse_claude({"model": {}}, OBSERVED) == []
+
+
+def test_claude_statusline_is_silent_and_keeps_the_previous_snapshot(tmp_path):
+    args = [sys.executable, str(Path(collector.__file__)), "--claude-statusline"]
+    env = {**os.environ, "HOME": str(tmp_path)}
+    result = subprocess.run(args, input=json.dumps(claude_data()), text=True,
+                            capture_output=True, timeout=2, check=True, env=env)
+    assert result.stdout == result.stderr == ""
+    path = collector.Collector(tmp_path).claude
+    initial = path.read_text()
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert len(json.loads(initial)) == 2 and "extra" not in initial
+    for data in ("invalid json", "{}"):
+        subprocess.run(args, input=data, text=True, timeout=2, check=True, env=env)
+        assert path.read_text() == initial
+    # Claude can stop writing without closing its pipe.
+    with subprocess.Popen(args, stdin=subprocess.PIPE, env=env) as child:
+        try:
+            assert child.wait(timeout=2) == 0
+        finally:
+            if child.poll() is None:
+                child.kill()
+    assert path.read_text() == initial
+
+
+def test_claude_statusline_can_start_detached_upload(tmp_path, monkeypatch):
+    path = tmp_path / "claude.json"
+    monkeypatch.setattr(sys, "stdin", StringIO(json.dumps(claude_data())))
+    calls = []
+
+    def spawn(args, **options):
+        assert path.exists()
+        calls.append((args, options))
+
+    monkeypatch.setattr(collector.subprocess, "Popen", spawn)
+    collector.claude_statusline(path, push=True)
+    [(args, options)] = calls
+    assert args == [sys.executable, str(Path(collector.__file__).resolve()), "--once", "--claude"]
+    assert options == dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def google_data():
+    return {"status": "SUCCESS", "command": {"name": "usage", "data": {"groups": [
+        {"name": "Gemini Models", "buckets": [
+            {"id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.99974,
+             "reset_time": "2026-12-02T19:00:01Z"},
+            {"id": "gemini-5h", "window": "5h", "remaining_fraction": 0.99896, "reset_time": RESET},
+        ]},
+        {"name": "Claude and GPT models", "buckets": [
+            {"id": "3p-weekly", "window": "weekly", "remaining_fraction": 1,
+             "reset_time": "1970-01-01T00:00:00Z"},
+            {"id": "3p-5h", "window": "5h", "remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z"},
+        ]},
+    ]}}}
+
+
+def test_google_parser_rounds_and_drops_inactive_partner_windows():
+    data = google_data()
+    rows = collector.parse_google(data, OBSERVED)
+    assert [(w["pool"], w["window_min"], w["used_pct"]) for w in rows] == [
+        ("gemini", 10080, 0.03), ("gemini", 300, 0.1),
+    ]
+    groups = data["command"]["data"]["groups"]
+    groups[0]["buckets"][0]["reset_time"] = "1970-01-01T00:00:00Z"
+    groups[1]["buckets"][0]["remaining_fraction"] = 0.93
+    groups[1]["buckets"][1]["reset_time"] = RESET
+    rows = collector.parse_google(data, OBSERVED)
+    assert rows[0]["resets_at"] is None
+    assert [(w["pool"], w["window_min"], w["used_pct"], w["resets_at"]) for w in rows[2:]] == [
+        ("3p", 10080, 7, None), ("3p", 300, 0, RESET),
+    ]
+    assert {w["plan_label"] for w in rows} == {"Google AI Pro"}
+    assert collector.parse_google({"status": "ERROR"}, OBSERVED) == []
+
+
+def test_google_probe_uses_cli_with_timeout(monkeypatch):
+    def run(args, **options):
+        assert args == ["agy", "-p", "/usage", "--output-format", "json"]
+        assert options["timeout"] == 18 and options["check"]
+        assert options["env"]["SSH_CONNECTION"] == "1"
+        assert options["stdin"] == subprocess.DEVNULL
+        return subprocess.CompletedProcess(args, 0, stdout=json.dumps(google_data()).encode())
+
+    monkeypatch.setattr(collector.subprocess, "run", run)
+    assert len(collector._probe_google()) == 2
+
+
+@pytest.fixture
+def local(tmp_path, monkeypatch):
+    for name in ("ANDVARI_QUOTA_URL", "ANDVARI_QUOTA_KEY_FILE", "ANDVARI_MACHINE", "ANDVARI_PERSON"):
+        monkeypatch.delenv(name, raising=False)
+    c = collector.Collector(tmp_path)
+    c.key_path.parent.mkdir()
+    c.key_path.write_text(KEY + "\n")
+    return c
+
+
+def test_google_gate_checks_mtime_cooldown_force_and_failure(local, monkeypatch):
+    now, probes, sent = [1000], [], []
+    monkeypatch.setattr(collector.time, "time", lambda: now[0])
+    monkeypatch.setattr(collector, "_post", lambda _url, _key, payload: sent.append(payload))
+
+    def probe():
+        probes.append(now[0])
+        if now[0] == 1300:
+            raise subprocess.TimeoutExpired("agy", 18)
+        return collector.parse_google(google_data(), collector._timestamp(now[0]))
+
+    monkeypatch.setattr(collector, "_probe_google", probe)
+    assert local.collect({"google"}) and probes == []
+    conversations = local.home / ".gemini/antigravity-cli/conversations"
+    conversations.mkdir(parents=True)
+    older, current = conversations / "a.db", conversations / "b.db"
+    older.touch()
+    current.touch()
+    os.utime(older, (900, 900))
+    os.utime(current, (1000, 1000))
+    assert local.collect({"google"}) and probes == [1000]
+    assert len(sent) == 1
+    # A change to an older file does not change the maximum mtime.
+    os.utime(older, (950, 950))
+    now[0] = 1299
+    assert local.collect({"google"}) and probes == [1000]
+    os.utime(current, (1299, 1299))
+    assert local.collect({"google"}) and probes == [1000]
+    now[0] = 1300
+    assert not local.collect({"google"})
+    state = json.loads(local.state_path.read_text())
+    assert state["google"]["mtime"] == 1_000_000_000_000
+    assert state["google"]["last_probe"] == 1300
+    assert state["google"]["windows"] == sent[0]["windows"]
+    now[0] = 1599
+    assert local.collect({"google"}) and probes == [1000, 1300]
+    now[0] = 1600
+    assert local.collect({"google"}) and probes == [1000, 1300, 1600]
+    now[0] = 1900
+    assert local.collect({"google"}) and probes == [1000, 1300, 1600]
+    assert local.collect({"google"}, force_google=True) and probes == [1000, 1300, 1600, 1900]
+
+
+def test_google_probe_is_single_flight_even_when_forced(local, monkeypatch):
+    def probe():
+        pytest.fail("The collector ran a second probe.")
+
+    monkeypatch.setattr(collector, "_probe_google", probe)
+    local.data.mkdir(parents=True)
+    with (local.data / "collector.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        assert local.collect({"google"}, force_google=True)
+    assert not local.state_path.exists()
+
+
+def test_collector_deduplicates_per_window_and_retries_failed_push(local, monkeypatch):
+    posts = []
+    rows = collector.parse_claude(claude_data(), OBSERVED)
+    collector._write_json(local.claude, rows)
+
+    def post(url, key, payload):
+        assert url == collector.DEFAULT_URL and key == KEY
+        assert payload["machine"] == "lab-host" and payload["person"] == "krzysztof"
+        posts.append(payload["windows"])
+        if len(posts) == 1:
+            raise TimeoutError
+
+    monkeypatch.setattr(collector, "_post", post)
+    assert not local.collect({"claude"})
+    assert local.collect({"claude"})
+    assert local.collect({"claude"})
+    assert posts == [rows, rows]
+    assert stat.S_IMODE(local.state_path.stat().st_mode) == 0o600
+    changed = rows[0] | {"resets_at": RESET}
+    collector._write_json(local.claude, [changed, rows[1]])
+    assert local.collect({"claude"})
+    assert posts[-1] == [changed]
+
+
+def test_collector_posts_json_to_configured_endpoint_without_following_redirects(local, monkeypatch):
+    calls = []
+
+    class Receiver(BaseHTTPRequestHandler):
+        def do_POST(self):
+            payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            calls.append((self.path, self.headers.get("X-Quota-Key"), payload))
+            self.send_response(307 if self.path == "/redirect" else 200)
+            if self.path == "/redirect":
+                self.send_header("Location", "/received")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Receiver) as receiver:
+        thread = threading.Thread(target=receiver.serve_forever, daemon=True)
+        thread.start()
+        try:
+            base = f"http://127.0.0.1:{receiver.server_port}"
+            monkeypatch.setenv("ANDVARI_QUOTA_KEY_FILE", str(local.key_path))
+            monkeypatch.setenv("ANDVARI_QUOTA_URL", f"{base}/redirect")
+            redirect = collector.Collector(local.home)
+            rows = collector.parse_claude(claude_data(), OBSERVED)
+            collector._write_json(local.claude, rows)
+            assert not redirect.collect({"claude"})
+            assert calls == [("/redirect", KEY, body(*rows))]
+            monkeypatch.setenv("ANDVARI_QUOTA_URL", f"{base}/api/quota/ingest")
+            assert collector.Collector(local.home).collect({"claude"})
+            assert calls[-1] == ("/api/quota/ingest", KEY, body(*rows))
+        finally:
+            receiver.shutdown()
+            thread.join()
