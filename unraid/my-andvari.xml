@@ -17,7 +17,7 @@
   <Privileged>false</Privileged>
   <Support>https://github.com/morphem/andvari/issues</Support>
   <Project>https://github.com/morphem/andvari</Project>
-  <Overview>Andvari: LLM usage ledger. Reads the Claude Code, Codex and OpenCode logs of a lab space (read-only) with ccusage every hour, stores daily tokens and cost in SQLite, and shows a dashboard. State: /data.</Overview>
+  <Overview>Andvari: LLM usage ledger. ccusage reads Claude Code, Codex, OpenCode and optional Antigravity logs every hour. The dashboard shows daily tokens and value from SQLite. State: /data.</Overview>
   <Category>Tools: Productivity:</Category>
   <WebUI>http://[IP]:[PORT:4195]/</WebUI>
   <TemplateURL/>
@@ -34,6 +34,7 @@
   <Config Name="lab-host Codex sessions" Target="/logs/lab-host/codex/sessions" Default="/mnt/user/appdata/lab-host/data/home/.codex/sessions" Mode="ro" Description="Codex session logs (read-only)" Type="Path" Display="advanced" Required="true" Mask="false">/mnt/user/appdata/lab-host/data/home/.codex/sessions</Config>
   <Config Name="lab-host Codex archived sessions" Target="/logs/lab-host/codex/archived_sessions" Default="/mnt/user/appdata/lab-host/data/home/.codex/archived_sessions" Mode="ro" Description="Archived Codex session logs (read-only); ccusage reads them too" Type="Path" Display="advanced" Required="true" Mask="false">/mnt/user/appdata/lab-host/data/home/.codex/archived_sessions</Config>
   <Config Name="lab-host OpenCode data" Target="/logs/lab-host/opencode" Default="/mnt/user/appdata/lab-host/data/home/.local/share/opencode" Mode="ro" Description="OpenCode data folder with opencode.db (read-only)" Type="Path" Display="advanced" Required="true" Mask="false">/mnt/user/appdata/lab-host/data/home/.local/share/opencode</Config>
-  <Config Name="Spaces" Target="ANDVARI_SPACES" Default="lab-host:krzysztof:/logs/lab-host" Mode="" Description="machine:person:/root per space, comma-separated. Root holds claude/, codex/, opencode/." Type="Variable" Display="advanced" Required="true" Mask="false">lab-host:krzysztof:/logs/lab-host</Config>
+  <Config Name="lab-host Antigravity conversations" Target="/logs/lab-host/antigravity/conversations" Default="/mnt/user/appdata/lab-host/data/home/.gemini/antigravity-cli/conversations" Mode="ro" Description="Antigravity conversation databases (read-only). Never mount the parent folder." Type="Path" Display="advanced" Required="false" Mask="false">/mnt/user/appdata/lab-host/data/home/.gemini/antigravity-cli/conversations</Config>
+  <Config Name="Spaces" Target="ANDVARI_SPACES" Default="lab-host:krzysztof:/logs/lab-host" Mode="" Description="machine:person:/root per space, comma-separated. Root holds claude/, codex/, opencode/ and optional antigravity/conversations/." Type="Variable" Display="advanced" Required="true" Mask="false">lab-host:krzysztof:/logs/lab-host</Config>
   <Config Name="Ingest interval (s)" Target="ANDVARI_INTERVAL_S" Default="3600" Mode="" Description="Seconds between ccusage runs" Type="Variable" Display="advanced" Required="true" Mask="false">3600</Config>
 </Container>

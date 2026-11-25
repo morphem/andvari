@@ -197,9 +197,10 @@
       <div class="ec tall" id="ec-sankey"></div></div>
     <div class="card" id="card-treemap"><div class="card-head"><h2>Wartość: dostawca → model</h2></div>
       <div class="ec tall" id="ec-treemap"></div></div>
-    <div class="card wide" id="card-subs"><div class="card-head"><h2>Wartość API a opłata za plan</h2></div>
-      <div class="ec" id="ec-subs"></div>
-      <p class="muted" id="subs-note">Opłata proporcjonalna do okresu (opłata × 12 / 365 na dzień). Wartość = tokeny po cenie listowej API (ccusage). Skala logarytmiczna.</p></div>
+    <div class="card wide" id="card-subs"><div class="card-head"><h2 id="subs-title">Wartość API a opłata za plan</h2></div>
+      <div class="ec" id="ec-subs" role="img" aria-labelledby="subs-title" aria-describedby="subs-summary subs-note"></div>
+      <p class="visually-hidden" id="subs-summary"></p>
+      <p class="muted" id="subs-note">Opłaty proporcjonalne do okresu (opłata × 12 / 365 na dzień). Wartość = tokeny po cenie listowej API (ccusage). Słupek opłaty pokazuje cenę cennikową. „zapł.” oznacza mnożnik względem zapłaconej kwoty. Skala logarytmiczna.</p></div>
   </section>
 
   <section class="card" id="card-table">
@@ -218,6 +219,8 @@ const KINDS = [
   ["cache_read", "Odczyt cache", "--k-cr"], ["output", "Wyjście", "--k-out"],
 ];
 const SPLIT_NAME = { provider: "dostawca", model: "model", source: "źródło", machine: "maszyna" };
+const sourceNames = new Map([["antigravity", "Antigravity"]]);
+const groupName = (key, value) => key === "source" ? (sourceNames.get(value) || value) : value;
 let PALETTE = [];  // categorical colours, read from the --c1..--c8 tokens by theme()
 const state = { period: "7", grain: "day", split: "provider", filter: null, data: null, all: null,
                 calMetric: "cost", kindsScale: "linear", sankeyMetric: "cost" };
@@ -376,7 +379,7 @@ function render() {
   const rows = applyFilter(d.rows);
   const f = state.filter;
   document.getElementById("filter").classList.toggle("on", !!f);
-  if (f) document.getElementById("filter-text").textContent = `Filtr: ${SPLIT_NAME[f.key] || f.key} = ${f.value}`;
+  if (f) document.getElementById("filter-text").textContent = `Filtr: ${SPLIT_NAME[f.key] || f.key} = ${groupName(f.key, f.value)}`;
 
   const tot = { reasoning: 0, cost_usd_micros: 0, unpriced_rows: 0 };
   KINDS.forEach(([k]) => tot[k] = 0);
@@ -402,7 +405,7 @@ function render() {
   const costSeries = groups.map(g => {
     const arr = new Array(keys.length).fill(0);
     rows.forEach(r => { if (r[state.split] === g) arr[idx.get(bucket(r.day))] += (r.cost_usd_micros || 0) / 1e6; });
-    return { name: g, type: "bar", stack: "c", data: arr, itemStyle: { color: color.get(g) }, barMaxWidth: 28,
+    return { name: groupName(state.split, g), type: "bar", stack: "c", data: arr, itemStyle: { color: color.get(g) }, barMaxWidth: 28,
              emphasis: { focus: "series" } };
   });
   const tipList = (fmt) => (ps) => {
@@ -458,12 +461,13 @@ function renderSankey(rows, t) {
     if (v > 0) { total += v; size.set("x:" + r.model, (size.get("x:" + r.model) || 0) + v); }
   });
   const depth = { m: 0, s: 1, x: 2 };
+  const nodeName = (n) => groupName(n[0] === "s" ? "source" : "", n.slice(2));
   const nodeColor = (n) => n[0] === "m" ? t.muted : n[0] === "s" ? t.accent : PALETTE[[...nodes.keys()].filter(k => k[0] === "x").indexOf(n) % PALETTE.length];
   ec("ec-sankey").setOption({
     ...base(t),
     tooltip: { ...base(t).tooltip, trigger: "item", formatter: (p) => p.dataType === "edge"
-      ? `${esc(p.data.source.slice(2))} → ${esc(p.data.target.slice(2))}<br><b>${fmt(p.data.value)}</b>`
-      : `${esc(p.name.slice(2))}<br><b>${fmt(p.value)}</b>` },
+      ? `${esc(nodeName(p.data.source))} → ${esc(nodeName(p.data.target))}<br><b>${fmt(p.data.value)}</b>`
+      : `${esc(nodeName(p.name))}<br><b>${fmt(p.value)}</b>` },
     series: [{
       type: "sankey", left: 4, right: 4, top: 8, bottom: 8, nodeWidth: 10, nodeGap: 8, draggable: false,
       layoutIterations: 32, emphasis: { focus: "adjacency" },
@@ -472,7 +476,7 @@ function renderSankey(rows, t) {
       links: [...links.entries()].map(([k, v]) => { const [source, target] = k.split("\u0000"); return { source, target, value: v }; }),
       lineStyle: { color: "gradient", curveness: 0.5, opacity: 0.35 },
       // Tiny models get no label (they overlap); the tooltip still names them.
-      label: { color: t.fg, fontSize: 11, formatter: (p) => p.name[0] === "x" && (size.get(p.name) || 0) < total * 0.02 ? "" : p.name.slice(2) },
+      label: { color: t.fg, fontSize: 11, formatter: (p) => p.name[0] === "x" && (size.get(p.name) || 0) < total * 0.02 ? "" : nodeName(p.name) },
     }],
   }, true);
 }
@@ -515,25 +519,43 @@ function renderSubs(d, t) {
   const el = document.getElementById("ec-subs");
   el.style.height = Math.max(120, subs.length * 64 + 50) + "px";
   const names = subs.map(s => s.plan || s.provider);
+  const listText = "opłata cennikowa (okres)", paidText = "zapłacono (okres)";
+  const listTimes = (s) => fmtTimes(s.value_usd_micros / s.fee_usd_micros);
+  const hasPaid = (s) => s.paid_usd_micros != null && s.paid_usd_micros !== s.fee_usd_micros;
+  const paidTimes = (s) => s.paid_usd_micros ? fmtTimes(s.value_usd_micros / s.paid_usd_micros) : "";
+  const feeText = (fee, times) => nf(2).format(fee / 1e6) + NB + "USD" + (times ? ` (${times})` : "");
+  const labels = subs.map(s => listTimes(s) + (hasPaid(s) && paidTimes(s) ? ` (${paidTimes(s)} zapł.)` : ""));
+  const labelSize = 13;
+  const right = Math.max(56, ...labels.map(l => Math.ceil(echarts.format.getTextRect(l, `700 ${labelSize}px ${t.mono}`).width) + 12));
+  document.getElementById("subs-summary").textContent = subs.map((s, i) =>
+    `${names[i]}: wartość API ${fmtUsd(s.value_usd_micros)}${s.value_is_lower_bound ? " (dolna granica)" : ""}. `
+      + `${listText}: ${feeText(s.fee_usd_micros, listTimes(s))}.`
+      + (hasPaid(s) ? ` ${paidText}: ${feeText(s.paid_usd_micros, paidTimes(s))}.` : "")
+  ).join(" ");
   const ec_ = ec("ec-subs"); ec_.resize();
   ec_.setOption({
     ...base(t),
-    tooltip: { ...base(t).tooltip, trigger: "axis", axisPointer: { type: "shadow" }, formatter: (ps) => {
-      const s = subs[ps[0].dataIndex];
-      return `<b>${esc(names[ps[0].dataIndex])}</b><br>${tipRow(t.bar, "opłata (okres)", fmtUsd(s.fee_usd_micros))}${tipRow(t.accent, "wartość API", fmtUsd(s.value_usd_micros))}` +
-        `<div style="margin-top:4px">${fmtTimes(s.value_usd_micros / s.fee_usd_micros)} ${s.value_is_lower_bound ? "(dolna granica)" : ""}</div>` +
-        (s.plan_note ? `<div style="color:${t.muted}">${esc(s.plan_note)}</div>` : "");
-    } },
+    tooltip: { ...base(t).tooltip, trigger: "axis", axisPointer: { type: "shadow" },
+      extraCssText: `box-shadow: ${t.shadow}; border-radius: 10px; max-width: min(330px, 100%); white-space: normal;`,
+      formatter: (ps) => {
+        const i = ps[0].dataIndex, s = subs[i];
+        return `<b>${esc(names[i])}</b><br>` +
+          tipRow(t.accent, "wartość API", fmtUsd(s.value_usd_micros) + (s.value_is_lower_bound ? " (dolna granica)" : "")) +
+          tipRow(t.bar, listText, feeText(s.fee_usd_micros, listTimes(s))) +
+          (hasPaid(s) ? tipRow(t.bar, paidText, feeText(s.paid_usd_micros, paidTimes(s))) : "") +
+          (s.plan_note ? `<div style="color:${t.muted}">${esc(s.plan_note)}</div>` : "");
+      } },
     legend: { top: 0, textStyle: { color: t.muted, fontSize: 11 }, itemWidth: 10, itemHeight: 10 },
-    grid: { left: 8, right: 56, top: 28, bottom: 4, containLabel: true },
+    grid: { left: 8, right, top: 28, bottom: 4, containLabel: true },
     yAxis: { type: "category", data: names, inverse: true, axisLine: { lineStyle: { color: t.line } }, axisTick: { show: false },
              axisLabel: { color: t.fg, fontSize: 12, fontWeight: 600 } },
-    xAxis: { type: "log", logBase: 10, splitLine: { lineStyle: { color: t.line } }, axisLabel: { color: t.muted, fontSize: 10, formatter: (v) => nf(0).format(v) + " $" } },
+    xAxis: { type: "log", logBase: 10, splitLine: { lineStyle: { color: t.line } },
+             axisLabel: { color: t.muted, fontSize: 10, hideOverlap: true, formatter: (v) => nf(v >= 1 ? 0 : 2).format(v) + " $" } },
     series: [
-      { name: "opłata (okres)", type: "bar", data: subs.map(s => Math.max(0.01, s.fee_usd_micros / 1e6)), itemStyle: { color: t.bar, borderRadius: 4 }, barGap: "15%", barMaxWidth: 18 },
+      { name: listText, type: "bar", data: subs.map(s => Math.max(0.01, s.fee_usd_micros / 1e6)), itemStyle: { color: t.bar, borderRadius: 4 }, barGap: "15%", barMaxWidth: 18 },
       { name: "wartość API", type: "bar", data: subs.map(s => Math.max(0.01, s.value_usd_micros / 1e6)), itemStyle: { color: t.accent, borderRadius: 4 }, barMaxWidth: 18,
-        label: { show: true, position: "right", color: t.fg, fontWeight: 700, fontSize: 13,
-                 formatter: (p) => fmtTimes(subs[p.dataIndex].value_usd_micros / subs[p.dataIndex].fee_usd_micros) } },
+        label: { show: true, position: "right", color: t.fg, fontFamily: t.mono, fontWeight: 700, fontSize: labelSize,
+                 formatter: (p) => labels[p.dataIndex] } },
     ],
   }, true);
 }
@@ -549,7 +571,7 @@ function renderTable(rows, tot) {
   });
   const sorted = [...agg.entries()].sort((a, b) => b[1].cost - a[1].cost);
   const head = `<thead><tr><th>${SPLIT_NAME[state.split]}</th>${KINDS.map(([, n]) => `<th>${n}</th>`).join("")}<th>Rozumowanie</th><th>Wartość</th></tr></thead>`;
-  const body = sorted.map(([g, a]) => `<tr><td>${esc(g)}</td>${KINDS.map(([k]) => `<td>${fmtTok(a[k])}</td>`).join("")}<td>${a.reasoning ? fmtTok(a.reasoning) : "–"}</td><td>${fmtUsd(a.cost)}${a.unpriced ? "*" : ""}</td></tr>`).join("");
+  const body = sorted.map(([g, a]) => `<tr><td>${esc(groupName(state.split, g))}</td>${KINDS.map(([k]) => `<td>${fmtTok(a[k])}</td>`).join("")}<td>${a.reasoning ? fmtTok(a.reasoning) : "–"}</td><td>${fmtUsd(a.cost)}${a.unpriced ? "*" : ""}</td></tr>`).join("");
   const foot = `<tfoot><tr><td>Razem</td>${KINDS.map(([k]) => `<td>${fmtTok(tot[k])}</td>`).join("")}<td>${tot.reasoning ? fmtTok(tot.reasoning) : "–"}</td><td>${fmtUsd(tot.cost_usd_micros)}</td></tr></tfoot>`;
   document.getElementById("tbl").innerHTML = head + `<tbody>${body}</tbody>` + foot;
 }

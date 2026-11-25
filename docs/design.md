@@ -8,9 +8,9 @@ aggregates, not single events.
 
 One long-term place that answers: how many tokens and how much money we use, per day and per
 week, split by provider and by model, with the price list that was valid at the time. It must
-cover paid API use, subscriptions (Claude by Anthropic, ChatGPT/Codex by OpenAI), free or
-plan-covered models (OpenCode Go, for example GLM 5.3) and credits (Google Vertex AI free-trial
-credit). The lab is the main source. Easy to query, daily use and trends.
+cover paid API use, subscriptions, free or plan-covered models, and credits. OpenCode can use
+Google Vertex AI credit, which is separate from Antigravity's Google AI Pro subscription.
+The lab is the main source.
 
 ## What exists elsewhere
 
@@ -31,10 +31,17 @@ ccusage 20.0.51 (MIT) reads these; Andvari does not parse them:
   Retention: `cleanupPeriodDays` = 3650, so history is kept.
 - Codex: `~/.codex/sessions/**/*.jsonl` (`token_count` events).
 - OpenCode: `~/.local/share/opencode/opencode.db`.
+- Antigravity: `~/.gemini/antigravity-cli/conversations/*.db`, from `ANTIGRAVITY_DATA_DIR`.
+  Mount only `conversations`, read-only. Its parent contains `antigravity-oauth-token`.
 
-ccusage output shape differs per source: Claude and OpenCode give `modelBreakdowns` with a cost
-per model; Codex gives `models` (with `reasoningOutputTokens`, `missingPricing`) and one
-`costUSD` per day.
+Claude, OpenCode and Antigravity give `modelBreakdowns` with a cost per model. Codex gives
+`models` (with `reasoningOutputTokens` and `missingPricing`) and one `costUSD` per day.
+Andvari stores NULL, not zero, for an Antigravity model with `missingPricing` or a null cost.
+Antigravity does not report reasoning by model.
+
+The first import reads all history for each (machine, person, source). Later imports start
+3 days ago. The server checks for the Antigravity conversations directory before it runs ccusage.
+If that reader fails, the server records the error without blocking the other sources.
 
 ## Data model (step 1)
 
@@ -44,14 +51,22 @@ per model; Codex gives `models` (with `reasoningOutputTokens`, `missingPricing`)
   (`api | subscription | free | credit | unknown`).
 - `price` — `(provider, model, valid_from)` → per-1M prices in integer micro-dollars. Empty.
   Future override when ccusage has no price or a wrong one (today: `gpt-6.2-*`).
-- `plan` — `(provider, name, valid_from)` → monthly fee in micro-dollars, with a note.
+- `plan` — `(provider, name, valid_from)` → monthly list fee, optional paid fee and a note.
+  Both fees use integer micro-dollars. NULL means the ledger uses the list fee.
 
 Prices stay apart from facts in principle. In step 1 the cost comes from ccusage at ingest time
 and is frozen: a past row keeps its cost unless its tokens change. Today and yesterday are
 always refreshed.
 
-**Subscriptions** return no per-call money. The report shows the value at API list price and
-the plan fee pro-rated to the period next to it.
+**Subscriptions** return no per-call money. Only subscription rows count toward plan value.
+Antigravity bills through Google AI Pro even when it runs partner models. OpenCode's Google
+usage counts as Vertex AI credit. Both sources share the Google provider in general views.
+
+The report pro-rates both plan fees for each day of the selected period. When a period includes
+the end of a promotion, the paid total includes the list fee for days after the promotion.
+The chart compares API value against the list fee and shows a second multiplier when the paid
+fee differs. The subscription insight uses both fees for the month to date.
+See the [plan details](../README.md#decisions-owner-2026-11-21) for the Google AI Pro dates.
 
 **Database: SQLite.** A few hundred rows a year at daily grain; DuckDB can open the same file
 for heavy analysis. No Postgres, Timescale, Influx or ClickHouse.
@@ -69,8 +84,8 @@ nothing. Rules rank by a fixed score. Daily grain means no hour, weekday-of-use 
 The cache saving needs a fresh-input price per model. ccusage stores one cost per row; a
 per-kind regression on daily rows is not stable (Claude's fresh input is tiny; Codex splits
 one daily cost over its models). So the price level per model comes from the ccusage costs and
-the kind ratios (cache read = 10% of input, and so on) come from a small table. The page says
-it is an estimate.
+the kind ratios come from a model-family table, not the billing provider. The page labels the
+result as an estimate.
 
 ## Next steps
 

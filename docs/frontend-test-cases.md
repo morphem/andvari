@@ -19,10 +19,12 @@ them: the real page in Chromium against the real FastAPI app on a synthetic ledg
 ## The synthetic ledger
 
 About five months of history ending today (Europe/Warsaw), written through `ingest.upsert`:
-two machines (`lab-host`, `mini-pc`), three sources (claude, codex, opencode), nine models.
+two machines (`lab-host`, `mini-pc`), four sources, and ten models.
 Stories: a record day 3 days ago (claude-opus-5-5 ×7), a new model 4 days ago (`gpt-6.3-sol`),
 a model quiet for 20 days (`gemini-3-pro`, the filter insight), unpriced rows
-(`gpt-6.2-astra`), days off, and the seeded plans. The `empty` dataset has the plans only.
+(`gpt-6.2-astra`), days off, and the seeded plans. Gemini 4 Neon has Antigravity subscription
+usage and OpenCode Vertex credit usage. The synthetic Google AI Pro discount is active today.
+The `empty` dataset has the seeded plans only.
 
 ## Intro (insight story)
 
@@ -48,6 +50,7 @@ a model quiet for 20 days (`gemini-3-pro`, the filter insight), unpriced rows
 | **C7** | Click every segmented control button in turn | Each button becomes pressed; a period button loads its data; after every click every chart still holds data. |
 | **C8** | `30 dni` with its answer held, then `Wszystko`; then the held answer arrives | The page ends on `Wszystko` with all history: a late answer for an older choice is dropped. |
 | **C9** | `Pokaż mi` (treemap insight) while the usage answers are held | No error; when the data arrives the treemap is drawn. |
+| **C10** | Split by `Źródło`, inspect the Sankey, switch to `Dostawca`, then inspect the Google AI Pro plan and overview | `Antigravity` and `opencode` appear as separate sources and one `google` provider. Google AI Pro counts only Antigravity. Its bar uses the list fee. The label, tooltip and subscription insight show both list and paid multipliers. |
 
 ## Calm page
 

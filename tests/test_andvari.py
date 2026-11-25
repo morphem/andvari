@@ -1,11 +1,12 @@
 import datetime as dt
 import json
+import sqlite3
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from andvari import db, report
+from andvari import db, ingest, report
 from andvari.ingest import Row, parse, upsert
 from andvari.mapping import billing_mode_for, provider_for
 
@@ -51,6 +52,19 @@ def test_billing_mode_for(source, provider, mode):
     assert billing_mode_for(source, provider) == mode
 
 
+@pytest.mark.parametrize("source,model,mode", [
+    ("antigravity", "gemini-4-neon", "subscription"),
+    ("antigravity", "claude-sonnet-5-5", "subscription"),
+    ("antigravity", "gpt-6.2-sol", "subscription"),
+    ("opencode", "gemini-4-neon", "credit"),
+])
+def test_google_billing_route(conn, source, model, mode):
+    r = Row(TODAY.isoformat(), source, model, 1, 2, 3, 4, None, 0)
+    upsert(conn, [r], TODAY, "m", "p")
+    actual = stored(conn, r.day, model)
+    assert (actual["provider"], actual["billing_mode"]) == ("google", mode)
+
+
 # --- parsing ---------------------------------------------------------------
 
 def test_parse_claude_keeps_token_kinds_apart():
@@ -73,6 +87,45 @@ def test_parse_codex_reasoning_and_missing_price():
 def test_parse_opencode():
     models = {r.model for r in load("opencode")}
     assert {"glm-5.3", "gemini-4-neon"} <= models
+
+
+def test_parse_antigravity(conn):
+    rows = {r.model: r for r in load("antigravity")}
+    assert rows["gemini-4-neon"] == Row(
+        "2026-11-05", "antigravity", "gemini-4-neon", 200, 30, 700, 40, None, 12345)
+    upsert(conn, list(rows.values()), TODAY, "m", "p")
+    assert stored(conn, "2026-11-05", "claude-sonnet-5-5")["cost_usd_micros"] is None
+    assert stored(conn, "2026-11-05", "gpt-6.2-sol")["cost_usd_micros"] is None
+    assert all(r.reasoning is None for r in rows.values())
+
+
+def test_ingest_backfills_each_machine_person_and_source(conn, tmp_path, monkeypatch):
+    for machine, person, sources in (
+        ("m", "p", ("claude", "codex", "opencode")),
+        ("m", "other", ("antigravity",)),
+        ("other", "p", ("antigravity",)),
+    ):
+        upsert(conn, [r for s in sources for r in load(s)], TODAY, machine, person)
+
+    calls = []
+
+    def ccusage(source, since, env):
+        calls.append((source, since))
+        return json.loads((FIX / f"{source}.json").read_text())
+
+    monkeypatch.setattr(ingest, "run_ccusage", ccusage)
+    options = dict(today=TODAY, machine_="m", person_="p",
+                   env={"ANTIGRAVITY_DATA_DIR": str(tmp_path)})
+    runs = ingest.ingest(conn, **options)
+    assert calls == [("claude", "2026-11-18"), ("codex", "2026-11-18"),
+                     ("opencode", "2026-11-18"), ("antigravity", None)]
+    assert runs["antigravity"].stats.inserted == len(load("antigravity"))
+    assert conn.execute(
+        "SELECT COUNT(*) FROM usage_daily WHERE day='2026-11-05'"
+        " AND machine='m' AND person='p' AND source='antigravity'").fetchone()[0] == 3
+    assert ingest.ingest(conn, **options)["antigravity"].since == "2026-11-18"
+    assert ingest.ingest(conn, backfill=True, **options)["antigravity"].since is None
+    assert ingest.ingest(conn, since="2026-11-12", **options)["antigravity"].since == "2026-11-12"
 
 
 # --- upsert and the frozen-price rule ---------------------------------------
@@ -126,10 +179,47 @@ def test_rows_are_split_by_machine_and_person(conn):
 
 def test_plan_fee_is_prorated(conn):
     fees = report.plan_fees(conn, dt.date(2026, 11, 15), dt.date(2026, 11, 21))
-    assert fees["anthropic"] == round(20_000_000 * 7 * 12 / 365)
-    assert fees["opencode-go"] == round(10_000_000 * 7 * 12 / 365)
+    assert fees["anthropic"] == report.PlanFee(round(20_000_000 * 7 * 12 / 365), None)
+    assert fees["opencode-go"] == report.PlanFee(round(10_000_000 * 7 * 12 / 365), None)
+    assert "google" not in fees
     # No plan before valid_from.
     assert report.plan_fees(conn, dt.date(2026, 10, 1), dt.date(2026, 10, 7)) == {}
+
+
+@pytest.mark.parametrize("start,end,list_days,paid_days", [
+    ("2026-11-24", "2026-11-25", 1, 1),
+    ("2026-11-25", "2026-12-01", 7, 7),
+    ("2026-11-25", "2027-11-24", 365, 365),
+    ("2027-11-24", "2027-11-25", 2, 1),
+    ("2027-11-25", "2027-11-26", 2, 0),
+])
+def test_google_promo_fee_is_prorated(conn, start, end, list_days, paid_days):
+    plan = report.plan_fees(conn, dt.date.fromisoformat(start), dt.date.fromisoformat(end))["google"]
+    assert plan.fee_usd_micros == round(19_990_000 * list_days * 12 / 365)
+    paid = 9_764_000 * paid_days + 19_990_000 * (list_days - paid_days)
+    assert plan.paid_usd_micros == (round(paid * 12 / 365) if paid_days else None)
+
+
+def test_plan_migration_preserves_fees_and_seeds_once(tmp_path):
+    path = tmp_path / "legacy.sqlite"
+    legacy = sqlite3.connect(path)
+    legacy.executescript("""
+        CREATE TABLE plan (provider TEXT, name TEXT, fee_usd_micros INTEGER,
+                           valid_from TEXT, note TEXT, PRIMARY KEY (provider, name, valid_from));
+        INSERT INTO plan VALUES ('openai', 'ChatGPT Plus', 21, '2026-11-01', 'custom fee');
+    """)
+    legacy.close()
+    for _ in range(2):
+        migrated = db.connect(path)
+        assert tuple(migrated.execute(
+            "SELECT fee_usd_micros, paid_usd_micros, note FROM plan WHERE provider='openai'"
+        ).fetchone()) == (21, None, "custom fee")
+        assert [tuple(r) for r in migrated.execute(
+            "SELECT name, valid_from, fee_usd_micros, paid_usd_micros"
+            " FROM plan WHERE provider='google' ORDER BY valid_from"
+        )] == [("Google AI Pro", "2026-11-25", 19_990_000, 9_764_000),
+               ("Google AI Pro", "2027-11-25", 19_990_000, None)]
+        migrated.close()
 
 
 def test_report_renders(conn):

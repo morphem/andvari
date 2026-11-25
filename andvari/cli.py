@@ -2,6 +2,7 @@
 
 import argparse
 import datetime as dt
+import sys
 from zoneinfo import ZoneInfo
 
 from . import db, ingest, report
@@ -17,7 +18,7 @@ def main(argv: list[str] | None = None) -> None:
 
     pi = sub.add_parser("ingest", help="read ccusage and upsert daily rows")
     g = pi.add_mutually_exclusive_group()
-    g.add_argument("--since", metavar="YYYY-MM-DD", help="first day to read (default: 3 days ago)")
+    g.add_argument("--since", metavar="YYYY-MM-DD", help="first day to read")
     g.add_argument("--backfill", action="store_true", help="read all history on disk")
 
     pr = sub.add_parser("report", help="print tokens and cost per day")
@@ -29,11 +30,18 @@ def main(argv: list[str] | None = None) -> None:
     conn = db.connect()
     t = today()
     if args.cmd == "ingest":
-        since = None if args.backfill else (args.since or (t - dt.timedelta(days=3)).isoformat())
-        for source, s in ingest.ingest(conn, since, t).items():
-            print(f"{source:<9} inserted {s.inserted}  updated {s.updated}"
+        failed = False
+        for source, run in ingest.ingest(conn, args.since, t, backfill=args.backfill).items():
+            if run.stats is None:
+                print(f"{source}: import failed: {run.error}", file=sys.stderr)
+                failed = True
+                continue
+            s = run.stats
+            print(f"{source:<11} inserted {s.inserted}  updated {s.updated}"
                   f"  unchanged {s.unchanged}  frozen {s.frozen}")
         print(f"db: {db.db_path()}")
+        if failed:
+            raise SystemExit(1)
     else:
         start, end = report.period(args.days, args.week, t)
         print(report.render(conn, start, end))

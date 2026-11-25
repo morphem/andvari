@@ -32,8 +32,9 @@ export default {
       h.check(got.points && got.points.reduce((a, b) => a + b, 0) > 0, `${it.id}: the ${f.chart} chart is drawn with data`, got.points);
       if (f.filter) {
         const [k, v] = Object.entries(f.filter)[0];
+        const label = k === 'source' && v === 'antigravity' ? 'Antigravity' : v;
         h.check(got.filter && got.filter.key === k && got.filter.value === v, `${it.id}: the filter is ${k} = ${v}`, got.filter);
-        h.check(got.chip && got.chipText.includes(v), `${it.id}: the filter chip names ${v}`, got.chipText);
+        h.check(got.chip && got.chipText.includes(label), `${it.id}: the filter chip names ${label}`, got.chipText);
         h.check(got.rows.length > 0 && got.rows.every(x => x === v), `${it.id}: only ${v} rows are drawn`, [...new Set(got.rows)]);
       } else {
         h.check(!got.filter && !got.chip, `${it.id}: no filter is left on`, got.filter);

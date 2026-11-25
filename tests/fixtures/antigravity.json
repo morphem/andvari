@@ -1,0 +1,34 @@
+{
+  "daily": [
+    {
+      "date": "2026-11-05",
+      "modelBreakdowns": [
+        {
+          "modelName": "gemini-4-neon",
+          "inputTokens": 200,
+          "cacheCreationTokens": 30,
+          "cacheReadTokens": 700,
+          "outputTokens": 40,
+          "cost": 0.012345
+        },
+        {
+          "modelName": "claude-sonnet-5-5",
+          "inputTokens": 100,
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 25,
+          "outputTokens": 12,
+          "cost": 0,
+          "missingPricing": true
+        },
+        {
+          "modelName": "gpt-6.2-sol",
+          "inputTokens": 110,
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 15,
+          "outputTokens": 14,
+          "cost": null
+        }
+      ]
+    }
+  ]
+}

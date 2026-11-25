@@ -1,7 +1,7 @@
 """Read daily usage from ccusage and upsert it into usage_daily.
 
 ccusage (https://github.com/ryoppippi/ccusage, MIT) reads the Claude Code,
-Codex and OpenCode logs. Andvari does not parse those logs itself.
+Codex, OpenCode and Antigravity logs.
 """
 
 import datetime as dt
@@ -11,10 +11,14 @@ import shutil
 import sqlite3
 import subprocess
 from dataclasses import dataclass
+from pathlib import Path
 
 from .mapping import billing_mode_for, provider_for
 
-SOURCES = ("claude", "codex", "opencode")
+SOURCES = ("claude", "codex", "opencode", "antigravity")
+OPTIONAL_DIRS = {
+    "antigravity": ("ANTIGRAVITY_DATA_DIR", "~/.gemini/antigravity-cli/conversations"),
+}
 TIMEZONE = "Europe/Warsaw"
 TOKEN_FIELDS = ("input", "cache_write", "cache_read", "output", "reasoning")
 
@@ -53,13 +57,15 @@ def parse(source: str, data: dict) -> list[Row]:
     rows: list[Row] = []
     for entry in data.get("daily", []):
         day = _day(entry)
-        if "modelBreakdowns" in entry:  # claude, opencode
+        if "modelBreakdowns" in entry:  # claude, opencode, antigravity
             for m in entry["modelBreakdowns"]:
+                cost = None if m.get("missingPricing") else m.get("cost")
+                reasoning = None if source == "antigravity" else m.get("reasoningOutputTokens")
                 rows.append(Row(
                     day, source, m["modelName"],
                     m.get("inputTokens", 0), m.get("cacheCreationTokens", 0),
                     m.get("cacheReadTokens", 0), m.get("outputTokens", 0),
-                    m.get("reasoningOutputTokens"), _micros(m.get("cost")),
+                    reasoning, _micros(cost),
                 ))
         else:  # codex: per-model tokens, one cost for the whole day
             models = entry.get("models", {})
@@ -82,8 +88,7 @@ def parse(source: str, data: dict) -> list[Row]:
 
 
 def run_ccusage(source: str, since: str | None, env: dict[str, str] | None = None) -> dict:
-    """Run ccusage for one source. `env` adds variables that point ccusage at other
-    log folders (CLAUDE_CONFIG_DIR, CODEX_HOME, OPENCODE_DATA_DIR)."""
+    """Run ccusage for one source. Use `env` to override the log paths."""
     exe = shutil.which("ccusage") or os.path.expanduser("~/.local/bin/ccusage")
     # Online pricing: the cached (--offline) list lacks new models (gpt-6.2-*, 2026-11-21).
     cmd = [exe, source, "daily", "--json", "-z", TIMEZONE]
@@ -100,6 +105,13 @@ class Stats:
     updated: int = 0
     unchanged: int = 0
     frozen: int = 0  # past rows kept because tokens did not change
+
+
+@dataclass
+class SourceRun:
+    since: str | None
+    stats: Stats | None = None
+    error: str | None = None
 
 
 def upsert(conn: sqlite3.Connection, rows: list[Row], today: dt.date,
@@ -119,7 +131,7 @@ def upsert(conn: sqlite3.Connection, rows: list[Row], today: dt.date,
         old = conn.execute(
             "SELECT * FROM usage_daily WHERE day=? AND machine=? AND person=?"
             " AND source=? AND model=?", key).fetchone()
-        provider = provider_for(r.model)
+        provider = provider_for(r.model, r.source)
         values = dict(
             day=r.day, machine=machine_, person=person_, source=r.source,
             provider=provider, model=r.model,
@@ -154,12 +166,36 @@ def upsert(conn: sqlite3.Connection, rows: list[Row], today: dt.date,
     return stats
 
 
-def ingest(conn: sqlite3.Connection, since: str | None, today: dt.date | None = None,
+def ingest(conn: sqlite3.Connection, since: str | None = None, today: dt.date | None = None,
            machine_: str | None = None, person_: str | None = None,
-           env: dict[str, str] | None = None) -> dict[str, Stats]:
+           env: dict[str, str] | None = None, *, backfill: bool = False) -> dict[str, SourceRun]:
+    """Read all history on the first import of each source unless `since` is set."""
     today = today or dt.date.today()
+    machine_, person_ = machine_ or machine(), person_ or person()
+    env = env or {}
     result = {}
     for source in SOURCES:  # in sequence: a full ccusage run can be slow
-        rows = parse(source, run_ccusage(source, since, env))
-        result[source] = upsert(conn, rows, today, machine_ or machine(), person_ or person())
+        optional = OPTIONAL_DIRS.get(source)
+        cutoff = since
+        if cutoff is None and not backfill:
+            have = conn.execute(
+                "SELECT 1 FROM usage_daily WHERE machine=? AND person=? AND source=? LIMIT 1",
+                (machine_, person_, source)).fetchone()
+            if have:
+                cutoff = (today - dt.timedelta(days=3)).isoformat()
+        try:
+            source_env = env
+            if optional:
+                var, default = optional
+                folder = Path(env.get(var, os.environ.get(var) or default)).expanduser()
+                if not folder.is_dir():
+                    continue
+                source_env = {**env, var: str(folder)}
+            rows = parse(source, run_ccusage(source, cutoff, source_env))
+        except Exception as e:  # isolate a failed reader, not a failed database write
+            if not optional:
+                raise
+            result[source] = SourceRun(cutoff, error=(str(e) or type(e).__name__)[:500])
+            continue
+        result[source] = SourceRun(cutoff, stats=upsert(conn, rows, today, machine_, person_))
     return result

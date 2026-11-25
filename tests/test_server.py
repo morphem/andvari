@@ -1,12 +1,13 @@
 import datetime as dt
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
-from andvari import db, server
-from andvari.ingest import parse, upsert
+from andvari import db, ingest, server
+from andvari.ingest import Row, parse, upsert
 
 FIX = Path(__file__).parent / "fixtures"
 KEY = "test-key-123"
@@ -53,6 +54,72 @@ def test_usage_totals_match_text_report(client):
 def test_usage_all_and_bad_days(client):
     assert client.get("/api/usage?days=all").status_code == 200
     assert client.get("/api/usage?days=x").status_code == 422
+
+
+def test_usage_google_subscription_excludes_vertex_credit(client, monkeypatch):
+    today = dt.date(2026, 11, 27)
+    monkeypatch.setattr(server, "today", lambda: today)
+    rows = [
+        Row(today.isoformat(), "antigravity", "gemini-4-neon", 1, 0, 0, 1, None, 2_000_000),
+        Row(today.isoformat(), "antigravity", "claude-sonnet-5-5", 1, 0, 0, 1, None, None),
+        Row(today.isoformat(), "opencode", "gemini-4-neon", 1, 0, 0, 1, None, 10_000_000),
+    ]
+    conn = db.connect()
+    upsert(conn, rows, today, "lab-host", "krzysztof")
+    conn.close()
+    use = client.get("/api/usage?days=7").json()
+    subs = {s["provider"]: s for s in use["subscriptions"]}
+    google = subs["google"]
+    assert google["plan"] == "Google AI Pro"
+    assert google["plan_fee_month_usd_micros"] == 19_990_000
+    assert google["value_usd_micros"] == 2_000_000 and google["value_is_lower_bound"]
+    assert google["fee_usd_micros"] == round(19_990_000 * 3 * 12 / 365)
+    assert google["paid_usd_micros"] == round(9_764_000 * 3 * 12 / 365)
+    assert subs["anthropic"]["paid_usd_micros"] is None
+    text = client.get("/api/report?days=7").text
+    line = next(line for line in text.splitlines() if line.startswith("  google"))
+    assert "list fee    $1.97  x1.0  paid    $0.96  x2.1" in line
+
+
+@pytest.mark.parametrize("mount", ["absent", "file", "directory"])
+def test_optional_antigravity_source_does_not_block_import(
+        client, tmp_path, monkeypatch, caplog, mount):
+    root = tmp_path / "logs"
+    log_dir = root / "antigravity" / "conversations"
+    if mount != "absent":
+        log_dir.parent.mkdir(parents=True)
+        if mount == "directory":
+            log_dir.mkdir()
+        else:
+            log_dir.touch()
+    monkeypatch.setenv("ANTIGRAVITY_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ANDVARI_SPACES", f"test:person:{root}")
+    monkeypatch.setattr(server, "STATUS", {})
+    (space,) = server.spaces()
+    assert space.env()["ANTIGRAVITY_DATA_DIR"] == str(log_dir)
+    calls = []
+
+    def ccusage(source, since, env):
+        calls.append(source)
+        if source == "antigravity":
+            raise subprocess.CalledProcessError(1, ["ccusage", source, "daily"])
+        return json.loads((FIX / f"{source}.json").read_text())
+
+    monkeypatch.setattr(ingest, "run_ccusage", ccusage)
+    server.run_space(space)
+    assert calls == ["claude", "codex", "opencode"] + (["antigravity"] if mount == "directory" else [])
+    data = client.get("/api/usage?days=all").json()
+    assert {r["source"] for r in data["rows"] if r["machine"] == space.machine} == {
+        "claude", "codex", "opencode"}
+    status = client.get("/api/status").json()["spaces"][0]["last"]
+    assert status["ok"] == (mount != "directory")
+    assert status["since"]["claude"] is None
+    if mount == "directory":
+        assert "returned non-zero exit status" in status["errors"]["antigravity"]
+        assert "antigravity failed" in caplog.text
+    else:
+        assert status["errors"] == {}
+        assert "antigravity" not in status["since"]
 
 
 def test_ingest_needs_the_key(client):

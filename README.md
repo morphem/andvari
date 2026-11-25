@@ -3,9 +3,9 @@
 LLM usage ledger for the lab. It answers: how many tokens and how much money do we use, per
 day and per week, split by source, provider and model, with the price that was valid at the time.
 
-Step 1: one machine (`lab-host`, person `krzysztof`), three sources (Claude Code, Codex,
-OpenCode), a SQLite file and two commands. Step 2 (2026-11-21): a container on docker-host with an
-hourly ingest loop, a dashboard page, a JSON API and an ingest API for other apps.
+Andvari reads Claude Code, Codex, OpenCode and optional Antigravity logs from `lab-host`.
+It stores daily rows in SQLite. The docker-host container runs an hourly import and serves a
+dashboard, a JSON API and an ingest API for other apps.
 
 ## Deployed (docker-host)
 
@@ -19,16 +19,19 @@ hourly ingest loop, a dashboard page, a JSON API and an ingest API for other app
 | SWAG vhost | `deploy/andvari.subdomain.conf` → `appdata/swag/nginx/proxy-confs/` |
 | Authelia rule | homelab `unraid/sso/authelia/configuration.yml` (`andvari.example.com`, two_factor, `group:admins`) |
 
-Logs it reads, read-only, one bind mount each (never the whole home, never `lab-oskar`):
+Log mounts in the repository template, read-only. Never mount the whole home or `lab-oskar`.
 
 | Host (`/mnt/user/appdata/lab-host/data/home/…`) | Container | ccusage variable |
 |---|---|---|
 | `.claude/projects` | `/logs/lab-host/claude/projects` | `CLAUDE_CONFIG_DIR=/logs/lab-host/claude` |
 | `.codex/sessions`, `.codex/archived_sessions` | `/logs/lab-host/codex/…` | `CODEX_HOME=/logs/lab-host/codex` |
 | `.local/share/opencode` | `/logs/lab-host/opencode` | `OPENCODE_DATA_DIR=/logs/lab-host/opencode` |
+| `.gemini/antigravity-cli/conversations` | `/logs/lab-host/antigravity/conversations` | `ANTIGRAVITY_DATA_DIR=/logs/lab-host/antigravity/conversations` |
 
 ccusage needs nothing else from `.codex` (checked: the same totals as a run on the full home).
 OpenCode's WAL database reads fine from a read-only mount (checked in the container).
+Mount only the Antigravity `conversations` directory. Never mount its parent
+`.gemini/antigravity-cli`, which contains `antigravity-oauth-token`.
 
 Deploy: `./deploy.sh` (constitution §5): preflight → CI green → fast-forward `main` → GHCR
 publish (`ghcr.io/morphem/andvari:latest`, `.github/workflows/docker-publish.yml`) → online backup of
@@ -41,12 +44,13 @@ holds code only (no usage data, no keys).
 
 Server (`andvari/server.py`):
 
-- **Hourly loop** (no cron): for each space in `ANDVARI_SPACES` (`machine:person:/root`, comma
-  separated) it runs the ccusage ingest. The first run of a space with no rows reads all history
-  (backfill); later runs read the last 3 days. A log line per run:
-  `ingest lab-host since … done in …s: …`. `GET /api/status` shows the last run.
+- **Hourly loop** (no cron): `ANDVARI_SPACES` lists spaces as comma-separated `machine:person:/root`
+  entries. The loop runs ccusage in sequence. It imports all history for a source with no
+  rows for that machine and person. Later imports start 3 days ago. The loop skips Antigravity
+  when its conversations directory is absent. An Antigravity error does not block other sources.
+  `GET /api/status` shows each source's cutoff and any errors from the last run.
 - `GET /api/usage?days=7|30|all` or `?week=true`: daily rows (day, source, provider, model),
-  totals and the subscription block (value at API price vs pro-rated plan fee).
+  totals and subscription value at API list price vs pro-rated list and paid plan fees.
 - `GET /api/report?…`: the same text as `andvari report`.
 - `GET /api/insights`: 5–7 ranked facts for the page intro (`andvari/insights.py`):
   headline and detail in Polish, a small figure, and a `focus` (period, grain, split, chart,
@@ -82,7 +86,7 @@ port; SWAG answers 404 for this path. Body:
 
 ```sh
 uv sync                              # once
-uv run andvari ingest                # last 3 days (run it daily)
+uv run andvari ingest                # all history for new sources, otherwise from 3 days ago
 uv run andvari ingest --since 2026-11-01
 uv run andvari ingest --backfill     # all history on disk
 uv run andvari report                # last 7 days
@@ -104,7 +108,7 @@ ANDVARI_LOOP=0 uv run uvicorn andvari.server:app --port 4199   # page + API on t
     `priced_at`, `ingested_at`, plus derived `provider` and `billing_mode`.
   - `price`: per-1M prices in micro-dollars with `valid_from`. Empty: the future override of
     ccusage's prices.
-  - `plan`: subscription fees per month in micro-dollars with `valid_from` (seeded, see below).
+  - `plan`: monthly list fee and optional `paid_usd_micros` with `valid_from` (see below).
 
 Query it directly, for example:
 
@@ -120,12 +124,12 @@ python3 -c "import sqlite3, os; c = sqlite3.connect(os.path.expanduser(
 ## Decisions (owner, 2026-11-21)
 
 - **Reader = [ccusage](https://github.com/ccusage/ccusage) 20.0.51 (MIT),** installed at
-  `~/.local/bin/ccusage`. Andvari calls `ccusage {claude,codex,opencode} daily --json
+  `~/.local/bin/ccusage`. Andvari calls `ccusage {claude,codex,opencode,antigravity} daily --json
   -z Europe/Warsaw` and does not parse the session logs itself. ccusage dedupes
   Claude streaming lines (checked: its cache-read totals match a dedupe on
   `message.id` + `requestId`).
 - **Token kinds stay apart.** `input` is fresh input only (no cache). For Codex, `reasoning`
-  is a part of `output`, not added to it. Claude and OpenCode report no reasoning (NULL).
+  is a part of `output`, not added to it. Claude, OpenCode and Antigravity store NULL for reasoning.
 - **Cost = value at API list price,** as ccusage computes it from the current LiteLLM price list
   (fetched online; the cached `--offline` list lacked `gpt-6.2-*` on 2026-11-21). `NULL` when
   ccusage has no price for the model; a `NULL` row is never frozen, so a later price fills it. Codex gives one cost per day: the only priced model gets it; with more
@@ -133,16 +137,18 @@ python3 -c "import sqlite3, os; c = sqlite3.connect(os.path.expanduser(
 - **Frozen prices.** A stored row for a day before yesterday is not overwritten unless its
   tokens changed, so its cost stays at the price of the day it was first recorded
   (`priced_at`). Rows for today and yesterday are always refreshed.
-- **Provider and billing mode** come from two small tables in `andvari/mapping.py`:
+- **Provider and billing mode** come from lookup tables in `andvari/mapping.py`:
   `claude-*` → anthropic, `gpt-*` → openai, `glm-*` → opencode-go (the route that bills it;
   the maker is Zhipu), `gemini-*` → google, else `unknown`. Billing: claude and codex →
   subscription, opencode + opencode-go → subscription, opencode + google → credit (Vertex
-  free trial), else `unknown`.
-- **Plans** (seed in `andvari/db.py`, valid from 2026-11-01): Claude Pro 20 USD/month
-  (anthropic, covers Claude Code), ChatGPT Plus 20 USD/month (openai, covers Codex; **fee not
-  confirmed** by the owner), OpenCode Go 10 USD/month (opencode-go). The report compares the
-  value at API list price of subscription rows per provider with the fee pro-rated to the
-  period (fee × 12 / 365 per day).
+  free trial). Antigravity → Google AI Pro subscription, including usage from partner models.
+- **Plans** (seed in `andvari/db.py`): From 2026-11-01, the monthly list fees are 20 USD for
+  Claude Pro, 20 USD for ChatGPT Plus (not confirmed by the owner), and 10 USD for OpenCode Go.
+  Google AI Pro costs 19.99 USD/month at US list price from 2026-11-25. The owner paid 480 PLN
+  for one year upfront: 40 PLN/month or 9.764 USD/month at the 2026-11-25 NBP Table A rate of
+  4.0966 PLN/USD. The paid fee applies until 2027-11-25, exclusive. The ledger uses the list
+  fee from that date. The report compares subscription value with the list fee and, when
+  different, the paid fee. It pro-rates both fees (monthly fee × 12 / 365 per day).
 - **Stack:** Python (uv), SQLite; the CLI uses the standard library only, the server adds
   FastAPI + uvicorn; pytest for tests. The page uses Apache ECharts 6.1.0 from jsDelivr (no build): a calendar heatmap of all
   history, cost bars and token-kind areas with zoom, a Sankey (machine → source → model), a

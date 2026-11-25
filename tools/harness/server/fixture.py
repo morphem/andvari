@@ -6,13 +6,13 @@ real ones. Deterministic: a fixed seed, so two builds on the same day are equal.
 
 What it holds (the stories the cases rely on):
 - about five months of history on two machines (`lab-host`, `mini-pc`);
-- three sources (claude, codex, opencode) and seven models;
+- four sources (claude, codex, opencode, antigravity);
 - a record day 3 days ago, driven by claude-opus-5-5;
 - a new model last week: gpt-6.3-sol, first used 4 days ago;
 - a model that went quiet: gemini-3-pro, last used 20 days ago (a filter insight);
 - some unpriced rows (gpt-6.2-astra, cost NULL);
 - days with no use at all;
-- the plans that `db.connect` seeds (Claude Pro, ChatGPT Plus, OpenCode Go).
+- the seeded plans and a Google AI Pro discount active on the day of the test.
 """
 
 import datetime as dt
@@ -26,6 +26,7 @@ HISTORY_DAYS = 150
 RECORD_AGO = 3
 NEW_MODEL, NEW_MODEL_AGO = "gpt-6.3-sol", 4
 QUIET_MODEL, QUIET_AGO = "gemini-3-pro", 20
+GOOGLE_MODEL = "gemini-4-neon"
 
 # model -> (source, list price per 1M tokens in USD: input, cache write, cache read, output)
 MODELS = {
@@ -92,6 +93,18 @@ def build(path: str, today: dt.date, empty: bool = False) -> dict:
                         scale *= 7  # the record day
                     rows.append(_row(rng, day.isoformat(), model, scale))
             upsert(conn, rows, today, machine, "krzysztof")
+        day = today.isoformat()
+        upsert(conn, [
+            Row(day, "opencode", GOOGLE_MODEL, 1000, 0, 10000, 500, None, 10_000_000),
+            Row(day, "antigravity", GOOGLE_MODEL, 500, 0, 2000, 100, None, 2_000_000),
+        ], today, "lab-host", "krzysztof")
+        # Keep the discount active for tests before or after the real promotion.
+        conn.execute(
+            "INSERT OR REPLACE INTO plan"
+            " (provider, name, fee_usd_micros, valid_from, note, paid_usd_micros)"
+            " VALUES ('google', 'Google AI Pro', 19990000, ?, 'Synthetic discount', 9764000)",
+            (day,))
+        conn.commit()
     summary = _summary(conn, today)
     conn.close()
     return summary

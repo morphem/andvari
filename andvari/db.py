@@ -13,7 +13,7 @@ SCHEMA = """
 -- cost_usd_micros: ccusage's value at API list price, in micro-dollars.
 --   NULL = ccusage has no price for the model.
 -- priced_at: the day the cost was computed (ccusage's price list of that day).
--- source: claude, codex, opencode from ccusage; other names (huginn, brokkr, ...)
+-- source: claude, codex, opencode, antigravity from ccusage. Other names (huginn, brokkr, ...)
 --   come through POST /api/ingest. The app checks the name (SOURCE_RE).
 CREATE TABLE IF NOT EXISTS usage_daily (
     day             TEXT    NOT NULL,
@@ -48,22 +48,28 @@ CREATE TABLE IF NOT EXISTS price (
     PRIMARY KEY (provider, model, valid_from)
 );
 
--- Subscription plans: monthly fee in micro-dollars, valid from a day.
+-- Subscription plans: monthly list and optional paid fees in micro-dollars.
 CREATE TABLE IF NOT EXISTS plan (
     provider        TEXT    NOT NULL,
     name            TEXT    NOT NULL,
     fee_usd_micros  INTEGER NOT NULL,
     valid_from      TEXT    NOT NULL,
     note            TEXT,
+    paid_usd_micros INTEGER,
     PRIMARY KEY (provider, name, valid_from)
 );
 """
 
-# Owner's plans, 2026-11-21. The ChatGPT Plus fee is not confirmed ("chyba").
+# The owner did not confirm the ChatGPT Plus fee.
 PLAN_SEED = [
-    ("openai", "ChatGPT Plus", 20_000_000, "2026-11-01", "covers Codex; fee not confirmed"),
-    ("anthropic", "Claude Pro", 20_000_000, "2026-11-01", "covers Claude Code"),
-    ("opencode-go", "OpenCode Go", 10_000_000, "2026-11-01", "covers opencode-go models (glm-*)"),
+    ("openai", "ChatGPT Plus", 20_000_000, "2026-11-01", "covers Codex; fee not confirmed", None),
+    ("anthropic", "Claude Pro", 20_000_000, "2026-11-01", "covers Claude Code", None),
+    ("opencode-go", "OpenCode Go", 10_000_000, "2026-11-01", "covers opencode-go models (glm-*)", None),
+    ("google", "Google AI Pro", 19_990_000, "2026-11-25",
+     "covers Antigravity; paid 480 PLN/yr upfront (50% promo, 2026-11-25..2027-11-25, NBP 4.0966)",
+     9_764_000),
+    ("google", "Google AI Pro", 19_990_000, "2027-11-25",
+     "covers Antigravity; standard renewal rate", None),
 ]
 
 
@@ -88,6 +94,16 @@ def _drop_source_check(conn: sqlite3.Connection) -> None:
     """)
 
 
+def _add_paid_plan_fee(conn: sqlite3.Connection) -> None:
+    query = "SELECT 1 FROM pragma_table_info('plan') WHERE name='paid_usd_micros'"
+    if conn.execute(query).fetchone():
+        return
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if not conn.execute(query).fetchone():
+            conn.execute("ALTER TABLE plan ADD COLUMN paid_usd_micros INTEGER")
+
+
 def connect(path: Path | str | None = None) -> sqlite3.Connection:
     path = Path(path) if path else db_path()
     if str(path) != ":memory:":
@@ -98,6 +114,10 @@ def connect(path: Path | str | None = None) -> sqlite3.Connection:
         conn.execute("PRAGMA journal_mode=WAL")  # the server reads while the scheduler writes
     _drop_source_check(conn)
     conn.executescript(SCHEMA)
-    conn.executemany("INSERT OR IGNORE INTO plan VALUES (?, ?, ?, ?, ?)", PLAN_SEED)
+    _add_paid_plan_fee(conn)
+    conn.executemany(
+        "INSERT OR IGNORE INTO plan"
+        " (provider, name, fee_usd_micros, valid_from, note, paid_usd_micros)"
+        " VALUES (?, ?, ?, ?, ?, ?)", PLAN_SEED)
     conn.commit()
     return conn

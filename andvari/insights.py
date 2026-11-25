@@ -14,10 +14,13 @@ import sqlite3
 from collections import defaultdict
 from decimal import ROUND_HALF_UP, Decimal
 
+from .mapping import provider_for
+from .queries import subscriptions
+
 MAX_INSIGHTS = 7
 NBSP = " "
 
-# Per-kind price ratios relative to fresh input, by provider. Used only for the
+# Per-kind price ratios relative to fresh input, by model family. Used only for the
 # cache estimate: ccusage stores one cost per row, not per token kind, and a
 # per-kind regression on daily rows is not stable (fresh input is tiny for
 # Claude; Codex splits one daily cost over its models). The ratios are the
@@ -29,7 +32,10 @@ KIND_RATIO = {
 }
 DEFAULT_RATIO = {"input": 1.0, "cache_write": 1.25, "cache_read": 0.1, "output": 4.0}
 
-SOURCE_NAME = {"claude": "Claude Code", "codex": "Codex", "opencode": "OpenCode"}
+SOURCE_NAME = {
+    "claude": "Claude Code", "codex": "Codex", "opencode": "OpenCode",
+    "antigravity": "Antigravity",
+}
 MONTHS_GEN = ["stycznia", "lutego", "marca", "kwietnia", "maja", "czerwca", "lipca",
               "sierpnia", "września", "października", "listopada", "grudnia"]
 MONTHS_LOC = ["styczniu", "lutym", "marcu", "kwietniu", "maju", "czerwcu", "lipcu",
@@ -294,7 +300,7 @@ def _input_price(rows) -> dict[str, float]:
         if r["cost_usd_micros"]:
             by_model[r["model"]].append(r)
     for model, rs in by_model.items():
-        ratio = KIND_RATIO.get(rs[0]["provider"], DEFAULT_RATIO)
+        ratio = KIND_RATIO.get(provider_for(model), DEFAULT_RATIO)
         weighted = sum(r[k] * ratio[k] for r in rs for k in ratio)
         if weighted > 0:
             out[model] = sum(r["cost_usd_micros"] for r in rs) / weighted
@@ -313,7 +319,7 @@ def cache_savings(rows, today: dt.date):
     for r in recent:
         p = price.get(r["model"])
         if p and r["cache_read"]:
-            ratio = KIND_RATIO.get(r["provider"], DEFAULT_RATIO)["cache_read"]
+            ratio = KIND_RATIO.get(provider_for(r["model"]), DEFAULT_RATIO)["cache_read"]
             fresh += r["cache_read"] * p
             actual += r["cache_read"] * p * ratio
     share = cr / all_in
@@ -331,34 +337,45 @@ def cache_savings(rows, today: dt.date):
 
 
 def _times(ratio: float) -> str:
-    return num(ratio, 0 if round(ratio, 1) >= 10 else 1)
+    return num(ratio, 0 if ratio >= 9.95 else 1)
 
 
-def subscription_value(conn: sqlite3.Connection, rows, today: dt.date):
-    """This month's API-price value per plan vs the monthly fee."""
+def _plan_amount(micros: int, value: int) -> str:
+    amount = f"{num(micros / 1e6, 2)}{NBSP}USD"
+    return amount + (f" (×{_times(value / micros)})" if micros else "")
+
+
+def _paid_detail(plan: dict) -> str:
+    paid = plan["paid_usd_micros"]
+    if paid is None or paid == plan["fee_usd_micros"]:
+        return ""
+    return f" Zapłacono (okres): {_plan_amount(paid, plan['value_usd_micros'])}."
+
+
+def subscription_value(conn: sqlite3.Connection, today: dt.date):
+    """Compare this month's API-price value with the fees to date."""
     start = today.replace(day=1)
-    plans = {}
-    for p in conn.execute("SELECT provider, name, fee_usd_micros, valid_from FROM plan"
-                          " ORDER BY valid_from"):
-        if p["valid_from"] <= today.isoformat():
-            plans[p["provider"]] = (p["name"], p["fee_usd_micros"])
-    month = [r for r in _between(rows, start, today) if r["billing_mode"] == "subscription"]
-    value = _sum_by(month, lambda r: r["provider"])
-    items = [(prov, name, fee, value.get(prov, 0)) for prov, (name, fee) in plans.items()
-             if fee > 0 and value.get(prov, 0) > 0]
+    items = [s for s in subscriptions(conn, start, today)
+             if s["fee_usd_micros"] and s["value_usd_micros"] > 0]
     if not items:
         return None
-    items.sort(key=lambda x: (-x[3], x[0]))
-    prov, name, fee, v = items[0]
+    items.sort(key=lambda s: (-s["value_usd_micros"], s["provider"]))
+    top = items[0]
+    fee, paid, v = top["fee_usd_micros"], top["paid_usd_micros"], top["value_usd_micros"]
     ratio = v / fee
-    mon = in_month(today.month)
-    headline = f"{name}: {usd(v)} wartości API {mon} za plan {usd(fee)} — ×{_times(ratio)}"
-    others = "; ".join(f"{n}: {usd(val)} za {usd(f)} (×{_times(val / f)})"
-                       for _, n, f, val in items[1:])
-    detail = (f"Od 1 {MONTHS_GEN[today.month - 1]} do dziś, po cenie listowej API (ccusage), "
-              f"wobec pełnej miesięcznej opłaty." + (f" {others}." if others else ""))
-    figure = {"value": f"×{_times(ratio)}", "bars": _bars(
-        ("opłata", fee, usd(fee), False), ("wartość API", v, usd(v), True))}
+    multiple = f"×{_times(ratio)}"
+    paid_multiple = f" (×{_times(v / paid)} zapł.)" if paid and paid != fee else ""
+    headline = (f"{top['plan']}: {usd(v)} wartości API {in_month(today.month)} — "
+                f"{multiple}{paid_multiple}")
+    detail = (f"Od 1 {MONTHS_GEN[today.month - 1]} do dziś, po cenie listowej API (ccusage). "
+              f"Opłata cennikowa (okres): {_plan_amount(fee, v)}.{_paid_detail(top)}")
+    for s in items[1:]:
+        val = s["value_usd_micros"]
+        detail += (f" {s['plan']}: {usd(val)} wartości API, opłata cennikowa (okres): "
+                   f"{_plan_amount(s['fee_usd_micros'], val)}.{_paid_detail(s)}")
+    figure = {"value": multiple, "bars": _bars(
+        ("opłata cennikowa", fee, f"{num(fee / 1e6, 2)}{NBSP}USD", False),
+        ("wartość API", v, usd(v), True))}
     score = 45 + min(35, 15 * math.log10(max(ratio, 1)))
     return _insight("subscription", score, headline, detail, figure,
                     {"period": "30", "grain": "day", "split": "provider", "chart": "subs"})
@@ -517,7 +534,7 @@ def insights(conn: sqlite3.Connection, today: dt.date, limit: int = MAX_INSIGHTS
         return []
     found = [week_vs_week(rows, today), record_day(rows, today), month_record(rows, today),
              model_share(rows, today), cache_savings(rows, today),
-             subscription_value(conn, rows, today), new_source(rows, today),
+             subscription_value(conn, today), new_source(rows, today),
              new_models(rows, today), stopped_model(rows, today), machine_split(rows, today)]
     found = [i for i in found if i]
     found.sort(key=lambda i: (-i["score"], i["id"]))

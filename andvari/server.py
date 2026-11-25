@@ -39,7 +39,7 @@ def today() -> dt.date:
 class Space:
     machine: str
     person: str
-    root: Path  # holds claude/projects, codex/sessions, codex/archived_sessions, opencode/
+    root: Path
 
     def env(self) -> dict[str, str]:
         """Point ccusage at this space's read-only log folders."""
@@ -47,6 +47,7 @@ class Space:
             "CLAUDE_CONFIG_DIR": str(self.root / "claude"),
             "CODEX_HOME": str(self.root / "codex"),
             "OPENCODE_DATA_DIR": str(self.root / "opencode"),
+            "ANTIGRAVITY_DATA_DIR": str(self.root / "antigravity" / "conversations"),
         }
 
 
@@ -63,23 +64,25 @@ STATUS: dict[str, dict] = {}  # machine -> last run, for /api/status
 
 
 def run_space(space: Space) -> None:
-    """One ingest for one space. The first run (no rows yet) reads all history."""
+    """Import logs for one space and record a status for the run."""
     conn = db.connect()
     try:
-        have = conn.execute("SELECT 1 FROM usage_daily WHERE machine=? LIMIT 1",
-                            (space.machine,)).fetchone()
-        t = today()
-        since = (t - dt.timedelta(days=3)).isoformat() if have else None
         started = dt.datetime.now(dt.timezone.utc)
         with WRITE_LOCK:
-            stats = ingest.ingest(conn, since, t, space.machine, space.person, space.env())
+            runs = ingest.ingest(conn, today=today(), machine_=space.machine,
+                                 person_=space.person, env=space.env())
         secs = (dt.datetime.now(dt.timezone.utc) - started).total_seconds()
+        since = {source: run.since for source, run in runs.items()}
+        errors = {source: run.error for source, run in runs.items() if run.stats is None}
         summary = "  ".join(f"{s}: +{v.inserted} ~{v.updated} ={v.unchanged} frozen {v.frozen}"
-                            for s, v in stats.items())
-        log.info("ingest %s since %s done in %.0fs: %s", space.machine,
-                 since or "all history (backfill)", secs, summary)
-        STATUS[space.machine] = {"at": started.isoformat(timespec="seconds"), "ok": True,
-                                 "since": since, "seconds": round(secs), "summary": summary}
+                            for s, run in runs.items() if (v := run.stats) is not None)
+        log.info("ingest %s done in %.0fs: %s (since by source: %s)",
+                 space.machine, secs, summary, since)
+        for source, error in errors.items():
+            log.warning("ingest %s: %s failed: %s", space.machine, source, error)
+        STATUS[space.machine] = {"at": started.isoformat(timespec="seconds"), "ok": not errors,
+                                 "since": since, "seconds": round(secs), "summary": summary,
+                                 "errors": errors}
     except Exception as e:  # keep the loop alive; the next hour tries again
         log.exception("ingest %s failed", space.machine)
         STATUS[space.machine] = {"at": dt.datetime.now(dt.timezone.utc).isoformat(
@@ -128,7 +131,7 @@ def health():
 
 @app.get("/api/usage")
 def usage(days: str = "7", week: bool = False):
-    """Daily rows, totals and subscription value vs plan fee.
+    """Daily rows, totals and subscription value vs list and paid fees.
     days = N (today included) or 'all'; week=true = Monday to today."""
     conn = db.connect()
     try:

@@ -2,6 +2,8 @@
 
 import datetime as dt
 import sqlite3
+from collections import defaultdict
+from dataclasses import dataclass
 
 DAYS_PER_MONTH = 365 / 12
 
@@ -27,22 +29,36 @@ def period(days: int | None, week: bool, today: dt.date) -> tuple[dt.date, dt.da
     return today - dt.timedelta(days=n - 1), today
 
 
-def plan_fees(conn: sqlite3.Connection, start: dt.date, end: dt.date) -> dict[str, int]:
-    """Plan fee per provider, pro-rated by day (fee * 12 / 365 per day)."""
+@dataclass(frozen=True)
+class PlanFee:
+    fee_usd_micros: int
+    paid_usd_micros: int | None
+
+
+def plan_fees(conn: sqlite3.Connection, start: dt.date, end: dt.date) -> dict[str, PlanFee]:
+    """Pro-rate list and paid fees by day. Use list fees on days with no paid fee."""
     plans = conn.execute(
-        "SELECT provider, name, fee_usd_micros, valid_from FROM plan"
+        "SELECT provider, name, fee_usd_micros, paid_usd_micros, valid_from FROM plan"
         " ORDER BY valid_from").fetchall()
-    fees: dict[str, float] = {}
+    list_total: dict[str, int] = defaultdict(int)
+    paid_delta: dict[str, int] = defaultdict(int)
     day = start
     while day <= end:
-        current: dict[tuple[str, str], int] = {}
+        iso = day.isoformat()
+        current = {}
         for p in plans:  # the latest valid_from <= day wins
-            if p["valid_from"] <= day.isoformat():
-                current[(p["provider"], p["name"])] = p["fee_usd_micros"]
-        for (provider, _), fee in current.items():
-            fees[provider] = fees.get(provider, 0) + fee / DAYS_PER_MONTH
+            if p["valid_from"] <= iso:
+                current[(p["provider"], p["name"])] = p
+        for (provider, _), p in current.items():
+            fee, paid = p["fee_usd_micros"], p["paid_usd_micros"]
+            list_total[provider] += fee
+            if paid is not None:
+                paid_delta[provider] += paid - fee
         day += dt.timedelta(days=1)
-    return {k: round(v) for k, v in fees.items()}
+    return {provider: PlanFee(
+        round(fee / DAYS_PER_MONTH),
+        round((fee + paid_delta[provider]) / DAYS_PER_MONTH) if provider in paid_delta else None,
+    ) for provider, fee in list_total.items()}
 
 
 def render(conn: sqlite3.Connection, start: dt.date, end: dt.date) -> str:
@@ -92,12 +108,19 @@ def render(conn: sqlite3.Connection, start: dt.date, end: dt.date) -> str:
         (start.isoformat(), end.isoformat()))}
     fees = plan_fees(conn, start, end)
     lines.append("")
-    lines.append("Subscriptions: value at API list price vs plan fee pro-rated to the period")
+    lines.append("Subscriptions: value at API list price vs list and paid fees pro-rated to the period")
     for provider in sorted(set(value) | set(fees)):
         v = value.get(provider)
+        plan = fees.get(provider)
+        fee = plan.fee_usd_micros if plan else None
+        paid = plan.paid_usd_micros if plan else None
         note = "  (some models have no price: value is a lower bound)" if provider in unpriced else ""
-        ratio = f"  x{v / fees[provider]:.1f}" if v and fees.get(provider) else ""
-        lines.append(f"  {provider:<12} value {_usd(v or 0):>10}  fee {_usd(fees.get(provider)):>8}{ratio}{note}")
+        ratio = f"  x{(v or 0) / fee:.1f}" if fee else ""
+        actual = ""
+        if paid is not None and paid != fee:
+            actual = f"  paid {_usd(paid):>8}" + (f"  x{(v or 0) / paid:.1f}" if paid else "")
+        lines.append(f"  {provider:<12} value {_usd(v or 0):>10}  list fee {_usd(fee):>8}"
+                     f"{ratio}{actual}{note}")
     lines.append("")
     lines.append("reason = reasoning tokens, a part of output (Codex only). "
                  "n/a = no price in ccusage; * = some rows have no price.")

@@ -127,12 +127,31 @@ def test_input_price_matches_ccusage_cost_level(conn):
     assert p == pytest.approx(200 * USD / (5 * 4750))
 
 
+def test_input_price_uses_model_family_for_antigravity_partner(conn):
+    partner = Row(TODAY.isoformat(), "antigravity", "claude-partner", 1, 4, 10, 1, None, 12)
+    upsert(conn, [partner], TODAY, "m", "p")
+    assert ins._input_price(rows(conn))["claude-partner"] == 1
+
+
 def test_subscription_value(conn):
-    i = ins.subscription_value(conn, rows(conn), TODAY)
-    # November: fable 8 + opus 10 + 20 + 30 + 40 = 108 USD on Claude Pro (20 USD)
-    assert i["headline"] == ("Claude Pro: 108 USD wartości API w listopadzie za plan "
-                             "20 USD — ×5,4")
-    assert "ChatGPT Plus: 5,00 USD za 20 USD (×0,3)" in i["detail"]
+    i = ins.subscription_value(conn, TODAY)
+    # 108 USD of Claude Pro value. The fee is 20 USD monthly, pro-rated for 19 days.
+    assert i["headline"] == "Claude Pro: 108 USD wartości API w listopadzie — ×8,6"
+    assert "Opłata cennikowa (okres): 12,49 USD (×8,6)" in i["detail"]
+    assert "ChatGPT Plus: 5,00 USD wartości API, opłata cennikowa (okres): 12,49 USD (×0,4)" in i["detail"]
+
+
+def test_subscription_insight_uses_both_google_fees_and_excludes_vertex():
+    c = db.connect(":memory:")
+    t = dt.date(2026, 11, 26)
+    use = Row(t.isoformat(), "antigravity", "gemini-4-neon", 1, 0, 0, 1, None, 2 * USD)
+    vertex = Row(t.isoformat(), "opencode", "gemini-4-neon", 1, 0, 0, 1, None, 100 * USD)
+    upsert(c, [use, vertex], t, "m", "p")
+    i = ins.subscription_value(c, t)
+    assert i["headline"] == "Google AI Pro: 2,00 USD wartości API w listopadzie — ×1,5 (×3,1 zapł.)"
+    assert "Opłata cennikowa (okres): 1,31 USD (×1,5)" in i["detail"]
+    assert "Zapłacono (okres): 0,64 USD (×3,1)" in i["detail"]
+    assert i["figure"]["bars"][0]["value"] == round(19_990_000 * 2 * 12 / 365)
 
 
 def test_new_source(conn):

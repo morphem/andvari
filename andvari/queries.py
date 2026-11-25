@@ -29,29 +29,36 @@ def usage(conn: sqlite3.Connection, start: dt.date, end: dt.date) -> dict:
         " FROM usage_daily WHERE day BETWEEN ? AND ?", span).fetchone()
     totals = {k: t[k] or 0 for k in t.keys()}
 
+    return {
+        "start": start.isoformat(), "end": end.isoformat(),
+        "totals": totals, "rows": rows, "subscriptions": subscriptions(conn, start, end),
+    }
+
+
+def subscriptions(conn: sqlite3.Connection, start: dt.date, end: dt.date) -> list[dict]:
+    """Return the subscription value and the pro-rated plan fees per provider."""
     value = {r["provider"]: r for r in conn.execute(
         "SELECT provider, SUM(cost_usd_micros) value, COUNT(*) - COUNT(cost_usd_micros) unpriced"
         " FROM usage_daily WHERE day BETWEEN ? AND ? AND billing_mode='subscription'"
-        " GROUP BY provider", span)}
+        " GROUP BY provider", (start.isoformat(), end.isoformat()))}
     fees = plan_fees(conn, start, end)
     plans = {}
     for p in conn.execute("SELECT provider, name, fee_usd_micros, valid_from, note FROM plan"
                           " ORDER BY valid_from"):
         if p["valid_from"] <= end.isoformat():
             plans[p["provider"]] = dict(p)  # the latest plan per provider
-    subscriptions = []
+    out = []
     for provider in sorted(set(value) | set(fees)):
         v = value.get(provider)
-        subscriptions.append({
+        fee = fees.get(provider)
+        out.append({
             "provider": provider,
             "plan": plans.get(provider, {}).get("name"),
             "plan_fee_month_usd_micros": plans.get(provider, {}).get("fee_usd_micros"),
             "plan_note": plans.get(provider, {}).get("note"),
             "value_usd_micros": (v["value"] or 0) if v else 0,
-            "fee_usd_micros": fees.get(provider),
+            "fee_usd_micros": fee.fee_usd_micros if fee else None,
+            "paid_usd_micros": fee.paid_usd_micros if fee else None,
             "value_is_lower_bound": bool(v and v["unpriced"]),
         })
-    return {
-        "start": start.isoformat(), "end": end.isoformat(),
-        "totals": totals, "rows": rows, "subscriptions": subscriptions,
-    }
+    return out

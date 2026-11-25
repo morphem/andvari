@@ -1,4 +1,4 @@
-"""Small lookup tables: model -> provider, (source, provider) -> billing mode.
+"""Lookup tables for billing providers and modes.
 
 Edit these tables, not the code that uses them.
 """
@@ -13,6 +13,9 @@ PROVIDER_BY_PREFIX: list[tuple[str, str]] = [
     ("gemini-", "google"),
 ]
 
+# The billing provider can differ from the model maker.
+PROVIDER_BY_SOURCE = {"antigravity": "google"}
+
 # (source, provider) -> billing mode: api | subscription | free | credit | unknown.
 # "*" as provider matches every provider of that source.
 BILLING_MODE: dict[tuple[str, str], str] = {
@@ -20,12 +23,15 @@ BILLING_MODE: dict[tuple[str, str], str] = {
     ("codex", "*"): "subscription",        # ChatGPT Plus plan
     ("opencode", "opencode-go"): "subscription",  # OpenCode Go plan
     ("opencode", "google"): "credit",      # Vertex AI free-trial credit
+    ("antigravity", "google"): "subscription",  # Google AI Pro plan
 }
 
 UNKNOWN = "unknown"
 
 
-def provider_for(model: str) -> str:
+def provider_for(model: str, source: str | None = None) -> str:
+    if source in PROVIDER_BY_SOURCE:
+        return PROVIDER_BY_SOURCE[source]
     name = model.lower()
     for prefix, provider in PROVIDER_BY_PREFIX:
         if name.startswith(prefix):
