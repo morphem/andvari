@@ -1,14 +1,15 @@
 # Andvari
 
-LLM usage ledger for the lab. It answers: how many tokens and how much money do we use, per
-day and per week, split by source, provider and model, with the price that was valid at the time.
+LLM usage ledger for local coding agents. It answers: how many tokens and how much money you
+use, per day and per week, split by source, provider and model, with the price that was valid
+at the time.
 
-Andvari reads Claude Code, Codex, OpenCode and optional Antigravity logs from `lab-host`.
-It stores daily rows in SQLite. The docker-host container runs an hourly import and serves a
-dashboard, a JSON API and an ingest API for other apps. The dashboard also shows the latest
-5-hour and weekly subscription quota windows from `lab-host`.
+Andvari reads Claude Code, Codex, OpenCode and optional Antigravity logs through
+[ccusage](https://github.com/ccusage/ccusage). It stores daily rows in SQLite and keeps no prompt
+text. A container runs an hourly import and serves a dashboard, a JSON API and an ingest API for
+other apps. The dashboard also shows the latest 5-hour and weekly subscription quota windows.
 
-## Deployed (docker-host)
+## Reference deployment (the owner's lab)
 
 | What | Where |
 |---|---|
@@ -20,7 +21,8 @@ dashboard, a JSON API and an ingest API for other apps. The dashboard also shows
 | SWAG vhost | `deploy/andvari.subdomain.conf` → `appdata/swag/nginx/proxy-confs/` |
 | Authelia rule | homelab `unraid/sso/authelia/configuration.yml` (`andvari.example.com`, two_factor, `group:admins`) |
 
-Log mounts in the repository template, read-only. Never mount the whole home or `lab-oskar`.
+Log mounts in the repository template, read-only. Never mount a whole home directory or another
+user's space.
 
 | Host (`/mnt/user/appdata/lab-host/data/home/…`) | Container | ccusage variable |
 |---|---|---|
@@ -39,7 +41,7 @@ publish (`ghcr.io/morphem/andvari:latest`, `.github/workflows/docker-publish.yml
 the SQLite file to `appdata/andvari/backups/` (last 10 kept) → Unraid's `update_container andvari`
 → smoke test (LAN health, Authelia 302 on the public name through SWAG, neighbour
 `demos.example.com`). `--template` copies `unraid/my-andvari.xml` to the server first, `--swag`
-copies the SWAG vhost and reloads SWAG. Repo: https://github.com/morphem/andvari (private). The
+copies the SWAG vhost and reloads SWAG. Repo: https://github.com/morphem/andvari. The
 GHCR package is public, like lab and brokkr, because Unraid pulls without credentials; the image
 holds code only (no usage data, no keys).
 
@@ -198,14 +200,12 @@ python3 -c "import sqlite3, os; c = sqlite3.connect(os.path.expanduser(
   the maker is Zhipu), `gemini-*` → google, else `unknown`. Billing: claude and codex →
   subscription, opencode + opencode-go → subscription, opencode + google → credit (Vertex
   free trial). Antigravity → Google AI Pro subscription, including usage from partner models.
-- **Plans** (seed in `andvari/db.py`): From 2026-11-01, the monthly list fees are 20 USD for
-  Claude Pro, 20 USD for ChatGPT Plus (not confirmed by the owner), and 10 USD for OpenCode Go.
-  The Codex quota payload reports plan type `plus` for ChatGPT Plus.
-  Google AI Pro costs 19.99 USD/month at US list price from 2026-11-25. The owner paid 480 PLN
-  for one year upfront: 40 PLN/month or 9.764 USD/month at the 2026-11-25 NBP Table A rate of
-  4.0966 PLN/USD. The paid fee applies until 2027-11-25, exclusive. The ledger uses the list
-  fee from that date. The report compares subscription value with the list fee and, when
-  different, the paid fee. It pro-rates both fees (monthly fee × 12 / 365 per day).
+- **Plans** (seed in `andvari/db.py`): the seed holds monthly list fees — 20 USD for Claude Pro,
+  20 USD for ChatGPT Plus, 10 USD for OpenCode Go, 19.99 USD for Google AI Pro. The Codex quota
+  payload reports plan type `plus` for ChatGPT Plus. A plan row may carry a paid fee for an
+  annual or promotional price; from the renewal date the ledger uses the list fee again. The
+  report compares subscription value with the list fee and, when different, the paid fee. It
+  pro-rates both fees (monthly fee × 12 / 365 per day).
 - **Credits** (seed in `andvari/db.py`): Google Cloud Free Trial is seeded as 300 USD for 90 days
   (`2026-11-20` to `2027-02-18`, NBP rate `4.0966` PLN/USD). Andvari subtracts cumulative
   `billing_mode = 'credit'` rows for that provider within the credit window, plus any manual
@@ -231,3 +231,7 @@ python3 -c "import sqlite3, os; c = sqlite3.connect(os.path.expanduser(
   set on every push (job pinned to `ubuntu-24.04`) and every case weekly.
 
 Design and next steps: [`docs/design.md`](docs/design.md).
+
+## License
+
+MIT — see [`LICENSE`](LICENSE).

@@ -95,7 +95,7 @@ PLAN_SEED = [
     ("anthropic", "Claude Pro", 20_000_000, "2026-11-01", "covers Claude Code", None),
     ("opencode-go", "OpenCode Go", 10_000_000, "2026-11-01", "covers opencode-go models (glm-*)", None),
     ("google", "Google AI Pro", 19_990_000, "2026-11-25",
-     "covers Antigravity; paid 480 PLN/yr upfront (50% promo, 2026-11-25..2027-11-25, NBP 4.0966)",
+     "covers Antigravity; annual promo price until renewal",
      9_764_000),
     ("google", "Google AI Pro", 19_990_000, "2027-11-25",
      "covers Antigravity; standard renewal rate", None),

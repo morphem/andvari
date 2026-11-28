@@ -114,8 +114,8 @@ result as an estimate.
 
 ## Next steps
 
-1. **Oskar's usage** (per person; record only counts, never prompt text). Decide where the
-   collector runs: inside each lab container, or one read-only host-side reader on docker-host
+1. **Per-person usage** (record only counts, never prompt text). Decide where the
+   collector runs: inside each container, or one read-only host-side reader on docker-host
    that respects the lab safety rules.
 2. ~~Container~~ and ~~dashboard page~~: done 2026-11-21 (README "Deployed"). Still open: a
    per-project split needs per-event data (see 6).
