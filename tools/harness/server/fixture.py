@@ -129,15 +129,21 @@ def build(path: str, today: dt.date, empty: bool = False) -> dict:
             " VALUES ('google', 'Google AI Pro', 19990000, ?, 'Synthetic discount', 9764000)",
             (day,))
         # Keep one active credit pool relative to today regardless of calendar date.
+        # Reuse the seeded row's key: db.connect() runs INSERT OR IGNORE on every request,
+        # so a different started_on would add a second pool next to this one.
+        seeded = conn.execute(
+            "SELECT provider, name, started_on FROM credit_pool"
+            " WHERE provider = 'google' AND name = 'Google Cloud Free Trial'").fetchone()
+        provider, name, started_on = (
+            tuple(seeded) if seeded
+            else ("google", "Google Cloud Free Trial", (today - dt.timedelta(days=5)).isoformat()))
         conn.execute("DELETE FROM credit_pool")
         conn.execute(
             "INSERT INTO credit_pool"
             " (provider, name, total_usd_micros, adjustment_usd_micros,"
             "  started_on, expires_on, pln_per_usd_micros, note)"
-            " VALUES ('google', 'Google Cloud Free Trial', 300000000, 0, ?, ?, 4096600,"
-            " 'Synthetic free trial')",
-            ((today - dt.timedelta(days=5)).isoformat(),
-             (today + dt.timedelta(days=85)).isoformat()))
+            " VALUES (?, ?, 300000000, 0, ?, ?, 4096600, 'Synthetic free trial')",
+            (provider, name, started_on, (today + dt.timedelta(days=85)).isoformat()))
         conn.commit()
         _quota(conn)
     summary = _summary(conn, today)
