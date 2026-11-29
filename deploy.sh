@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 #
-# deploy.sh — one-command release of Andvari to docker-host (constitution §5).
+# deploy.sh — one-command release of Andvari to an Unraid host (house deploy pipeline).
 #
 #   ./deploy.sh                 deploy the current branch
 #   ./deploy.sh --template      also copy unraid/my-andvari.xml to the server first
 #   ./deploy.sh --swag          also copy the SWAG vhost and reload SWAG
 #   BRANCH=main ./deploy.sh     deploy a specific branch
+#
+# Put your own host, domain and log paths in deploy.local.sh (gitignored). The values below
+# are examples.
 #
 # What happens, in order:
 #   1. preflight  — tools present, working tree clean, branch pushed
@@ -23,18 +26,27 @@ set -euo pipefail
 
 # ── CONFIG (the only block you edit for a new app) ──────────────────────────
 APP_NAME="andvari"
-SERVER="docker-host"                                   # ssh alias, root on Unraid
+SERVER="docker-host"                               # ssh alias, root on Unraid
 DATA_DIR="/mnt/user/appdata/${APP_NAME}"           # /data in the container
-LAN_URL="http://192.168.1.10:4195"                # direct port (LAN)
+LAN_IP="192.168.1.10"                              # host address on the LAN
 APP_HOST="andvari.example.com"                     # public name behind SWAG + Authelia
+AUTH_HOST="auth.example.com"                       # Authelia portal on the same zone
 SWAG_PORT="1443"                                   # SWAG's HTTPS port on the host
-NEIGHBOUR_HOST="demos.example.com"                 # must stay alive after deploy
+NEIGHBOUR_HOST="demo.example.com"                  # must stay alive after deploy
+SPACES="lab-host:owner:/logs/lab-host"             # machine:person:/root for the template
+LOG_ROOT="/mnt/user/appdata/lab-host"              # log source root for the template
 CI_WORKFLOW="ci.yml"                               # tests on every push
 PUBLISH_WORKFLOW="docker-publish.yml"              # builds :latest on main
 TEMPLATE="/boot/config/plugins/dockerMan/templates-user/my-${APP_NAME}.xml"
 # ─────────────────────────────────────────────────────────────────────────────
 
+# Local overrides are not in the repository.
+LOCAL_CONF="$(dirname "$0")/deploy.local.sh"
+[ -f "$LOCAL_CONF" ] && . "$LOCAL_CONF"
+LAN_URL="${LAN_URL:-http://${LAN_IP}:4195}"        # direct port (LAN)
+
 cd "$(dirname "$0")"
+tmpdir=$(mktemp -d); trap 'rm -rf "$tmpdir"' EXIT
 BRANCH="${BRANCH:-$(git rev-parse --abbrev-ref HEAD)}"
 
 bold=$(tput bold 2>/dev/null || true); dim=$(tput dim 2>/dev/null || true)
@@ -105,10 +117,16 @@ step "5/7 Template, SWAG vhost, keys + backup /data (always BEFORE the update)"
 for arg in "$@"; do
   case "$arg" in
     --template)
-      scp -q "unraid/my-${APP_NAME}.xml" "$SERVER:$TEMPLATE"
+      sed -e "s|lab-host:owner:/logs/lab-host|${SPACES}|g" \
+          -e "s|/mnt/user/appdata/lab-host|${LOG_ROOT}|g" \
+          "unraid/my-${APP_NAME}.xml" > "$tmpdir/my-${APP_NAME}.xml"
+      scp -q "$tmpdir/my-${APP_NAME}.xml" "$SERVER:$TEMPLATE"
       ok "template copied" ;;
     --swag)
-      scp -q "deploy/${APP_NAME}.subdomain.conf" "$SERVER:/mnt/user/appdata/swag/nginx/proxy-confs/"
+      sed -e "s|andvari\.example\.com|${APP_HOST}|g" \
+          -e "s|192\.168\.1\.10|${LAN_IP}|g" \
+          "deploy/${APP_NAME}.subdomain.conf" > "$tmpdir/${APP_NAME}.subdomain.conf"
+      scp -q "$tmpdir/${APP_NAME}.subdomain.conf" "$SERVER:/mnt/user/appdata/swag/nginx/proxy-confs/"
       ssh "$SERVER" "chown nobody:users /mnt/user/appdata/swag/nginx/proxy-confs/${APP_NAME}.subdomain.conf \
         && docker exec swag nginx -t 2>/dev/null && docker exec swag nginx -s reload"
       ok "swag vhost copied, swag reloaded" ;;
@@ -166,7 +184,7 @@ for i in $(seq 1 20); do curl -sf "$LAN_URL/api/health" | grep -q '"ok":true' &&
   || die "health check failed: ssh $SERVER docker logs --tail 40 $APP_NAME"
 ok "health: ok (${LAN_URL})"
 r=$(swag "$APP_HOST" "/")
-case "$r" in "302 https://auth.example.com/"*) ok "public door: Authelia login (302)";; *) die "public door: $r";; esac
+case "$r" in "302 https://${AUTH_HOST}/"*) ok "public door: Authelia login (302)";; *) die "public door: $r";; esac
 r=$(swag "$NEIGHBOUR_HOST" "/")
 [ "${r%% *}" = "200" ] && ok "neighbour (${NEIGHBOUR_HOST}): 200" || die "neighbour app broken: $r"
 

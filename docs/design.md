@@ -123,4 +123,4 @@ result as an estimate.
 5. **Plan fees:** confirm the ChatGPT Plus fee; add plan changes as new `plan` rows.
 6. **Prices:** fill `price` for models ccusage cannot price; optionally a per-event table
    (`usage_event`, unique source key) if per-project or per-session splits are needed.
-7. Quota collection from other machines (including mini-pc).
+7. Quota collection from other machines (including a second mini PC).

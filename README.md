@@ -36,11 +36,13 @@ OpenCode's WAL database reads fine from a read-only mount (checked in the contai
 Mount only the Antigravity `conversations` directory. Never mount its parent
 `.gemini/antigravity-cli`, which contains `antigravity-oauth-token`.
 
-Deploy: `./deploy.sh` (constitution §5): preflight → CI green → fast-forward `main` → GHCR
+Deploy: `./deploy.sh`: preflight → CI green → fast-forward `main` → GHCR
 publish (`ghcr.io/morphem/andvari:latest`, `.github/workflows/docker-publish.yml`) → online backup of
 the SQLite file to `appdata/andvari/backups/` (last 10 kept) → Unraid's `update_container andvari`
 → smoke test (LAN health, Authelia 302 on the public name through SWAG, neighbour
-`demos.example.com`). `--template` copies `unraid/my-andvari.xml` to the server first, `--swag`
+`demo.example.com`). The host, domain and log paths come from `deploy.local.sh` (copy
+`deploy.local.sh.example`; the file is gitignored). The repository values are examples.
+`--template` copies `unraid/my-andvari.xml` to the server first, `--swag`
 copies the SWAG vhost and reloads SWAG. Repo: https://github.com/morphem/andvari. The
 GHCR package is public, like lab and brokkr, because Unraid pulls without credentials; the image
 holds code only (no usage data, no keys).
@@ -73,7 +75,7 @@ Server (`andvari/server.py`):
 port; SWAG answers 404 for this path. Body:
 
 ```json
-{"machine": "docker-host", "person": "krzysztof", "rows": [
+{"machine": "docker-host", "person": "owner", "rows": [
   {"day": "2026-11-21", "source": "huginn", "model": "glm-5.3", "input": 1200,
    "cache_write": 0, "cache_read": 800, "output": 300, "reasoning": null,
    "cost_usd_micros": 4100}
@@ -87,7 +89,7 @@ port; SWAG answers 404 for this path. Body:
   null = no price. Up to 10 000 rows per call.
 - Answers `{"inserted", "updated", "unchanged", "frozen"}`; 401 bad key; 409 when `machine` is a
   space the server reads itself; 422 bad row; 503 no key on the server.
-- Clients: `tools/import-x1.sh` (the mini PC mini-pc, machine `mini-pc`; a fallback machine, run
+- Clients: `tools/import-machine.sh` (a second machine, machine label `mini-pc`; a fallback machine, run
   it by hand after a session there — it skips Claude messages already in the lab logs). Huginn
   and Brokkr later.
 
@@ -98,7 +100,7 @@ Use the LAN port. SWAG answers 404. The server reads `ANDVARI_QUOTA_KEY_FILE`, w
 to `/data/secrets/quota_key`.
 
 ```json
-{"machine": "lab-host", "person": "krzysztof", "windows": [
+{"machine": "lab-host", "person": "owner", "windows": [
   {"provider": "openai", "pool": "codex", "window_min": 300, "used_pct": 9,
    "resets_at": "2026-11-26T00:00:01Z", "observed_at": "2026-11-25T20:00:00Z",
    "source": "codex", "plan_label": "ChatGPT Plus"}
@@ -155,7 +157,7 @@ ANDVARI_LOOP=0 uv run uvicorn andvari.server:app --port 4199   # page + API on t
 ## Where the data is
 
 - Database: `~/.local/share/andvari/andvari.sqlite`. Set `ANDVARI_DB` to use another file.
-- `ANDVARI_MACHINE` (default `lab-host`) and `ANDVARI_PERSON` (default `krzysztof`) label
+- `ANDVARI_MACHINE` (default `lab-host`) and `ANDVARI_PERSON` (default `owner`) label
   the rows.
 - Tables:
   - `usage_daily`: one row per day (Europe/Warsaw), machine, person, source, model. Columns

@@ -242,7 +242,7 @@ class Collector:
         self.key_path = Path(os.environ.get("ANDVARI_QUOTA_KEY_FILE")
                              or home / ".config/andvari_quota_key").expanduser()
         self.machine = os.environ.get("ANDVARI_MACHINE", "lab-host")
-        self.person = os.environ.get("ANDVARI_PERSON", "krzysztof")
+        self.person = os.environ.get("ANDVARI_PERSON", "owner")
 
     def _google(self, state: dict, force: bool) -> tuple[list[dict], bool]:
         conversations = self.home / ".gemini/antigravity-cli/conversations"

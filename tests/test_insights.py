@@ -24,9 +24,9 @@ def conn():
         Row("2026-11-17", "codex", "gpt-6.2-sol", 1000, 0, 4000, 100, 20, 5 * USD),
         Row("2026-11-18", "opencode", "glm-5.3", 200, 0, 800, 50, None, 1 * USD),
     ]
-    upsert(c, lab, dt.date(2026, 11, 30), "lab-host", "krzysztof")
+    upsert(c, lab, dt.date(2026, 11, 30), "lab-host", "owner")
     x1 = [Row("2026-09-01", "opencode", "glm-5.3-flash", 300, 0, 700, 30, None, USD // 2)]
-    upsert(c, x1, dt.date(2026, 11, 30), "mini-pc", "krzysztof")
+    upsert(c, x1, dt.date(2026, 11, 30), "mini-pc", "owner")
     return c
 
 
@@ -179,7 +179,7 @@ def test_machine_shift(conn):
 
 def test_machine_split_needs_two_machines():
     c = db.connect(":memory:")
-    upsert(c, [opus("2026-11-17", 1)], TODAY, "lab-host", "krzysztof")
+    upsert(c, [opus("2026-11-17", 1)], TODAY, "lab-host", "owner")
     assert ins.machine_split(ins._load(c, TODAY), TODAY) is None
 
 
@@ -203,6 +203,6 @@ def test_empty_db_gives_no_insights():
 
 
 def test_future_rows_are_ignored(conn):
-    upsert(conn, [opus("2026-11-25", 999)], dt.date(2026, 11, 30), "lab-host", "krzysztof")
+    upsert(conn, [opus("2026-11-25", 999)], dt.date(2026, 11, 30), "lab-host", "owner")
     i = ins.record_day(rows(conn), TODAY)
     assert "100 USD" in i["headline"]

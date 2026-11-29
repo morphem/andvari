@@ -17,14 +17,14 @@ KEY = "test-key-123"
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("ANDVARI_DB", str(tmp_path / "a.sqlite"))
     monkeypatch.setenv("ANDVARI_LOOP", "0")
-    monkeypatch.setenv("ANDVARI_SPACES", "lab-host:krzysztof:/logs/lab-host")
+    monkeypatch.setenv("ANDVARI_SPACES", "lab-host:owner:/logs/lab-host")
     (tmp_path / "key").write_text(KEY + "\n")
     monkeypatch.setenv("ANDVARI_INGEST_KEY_FILE", str(tmp_path / "key"))
     monkeypatch.setattr(server, "today", lambda: dt.date(2026, 11, 21))
     conn = db.connect()
     for source in ("claude", "codex", "opencode"):
         rows = parse(source, json.loads((FIX / f"{source}.json").read_text()))
-        upsert(conn, rows, dt.date(2026, 11, 21), "lab-host", "krzysztof")
+        upsert(conn, rows, dt.date(2026, 11, 21), "lab-host", "owner")
     conn.close()
     with TestClient(server.app) as c:
         yield c
@@ -35,7 +35,7 @@ def body(**over):
            "input": 100, "cache_write": 0, "cache_read": 50, "output": 10,
            "cost_usd_micros": 1234}
     row.update(over)
-    return {"machine": "docker-host", "person": "krzysztof", "rows": [row]}
+    return {"machine": "docker-host", "person": "owner", "rows": [row]}
 
 
 def auth(key=KEY):
@@ -65,7 +65,7 @@ def test_usage_google_subscription_excludes_vertex_credit(client, monkeypatch):
         Row(today.isoformat(), "opencode", "gemini-4-neon", 1, 0, 0, 1, None, 10_000_000),
     ]
     conn = db.connect()
-    upsert(conn, rows, today, "lab-host", "krzysztof")
+    upsert(conn, rows, today, "lab-host", "owner")
     conn.close()
     use = client.get("/api/usage?days=7").json()
     subs = {s["provider"]: s for s in use["subscriptions"]}
@@ -167,7 +167,7 @@ def test_credits_endpoint(client, monkeypatch):
     upsert(conn, [
         Row("2026-11-25", "opencode", "gemini-4-neon", 1, 0, 0, 1, None, 10_000_000),
         Row("2026-11-25", "antigravity", "gemini-4-neon", 1, 0, 0, 1, None, 4_000_000),
-    ], today, "lab-host", "krzysztof")
+    ], today, "lab-host", "owner")
     conn.close()
     res = client.get("/api/credits")
     assert res.status_code == 200

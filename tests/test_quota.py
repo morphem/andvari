@@ -28,14 +28,14 @@ def window(**overrides):
 
 
 def body(*windows, **overrides):
-    return {"machine": "lab-host", "person": "krzysztof", "windows": list(windows)} | overrides
+    return {"machine": "lab-host", "person": "owner", "windows": list(windows)} | overrides
 
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("ANDVARI_DB", str(tmp_path / "quota.sqlite"))
     monkeypatch.setenv("ANDVARI_LOOP", "0")
-    monkeypatch.setenv("ANDVARI_SPACES", "lab-host:krzysztof:/logs/lab-host")
+    monkeypatch.setenv("ANDVARI_SPACES", "lab-host:owner:/logs/lab-host")
     quota_key, ingest_key = tmp_path / "quota_key", tmp_path / "ingest_key"
     quota_key.write_text(KEY + "\n")
     ingest_key.write_text("daily-ingest-key\n")
@@ -149,7 +149,7 @@ def test_get_and_ingest_normalize_timestamps_and_sort_windows(client):
         ("google", "3p", 300), ("google", "gemini", 300),
     ]
     assert data["windows"][1] == {
-        "machine": "lab-host", "person": "krzysztof",
+        "machine": "lab-host", "person": "owner",
         **window(observed_at="2026-11-25T20:00:00.100000Z", used_pct=100),
     }
     assert data["windows"][2]["resets_at"] is None
@@ -380,7 +380,7 @@ def test_collector_deduplicates_per_window_and_retries_failed_push(local, monkey
 
     def post(url, key, payload):
         assert url == collector.DEFAULT_URL and key == KEY
-        assert payload["machine"] == "lab-host" and payload["person"] == "krzysztof"
+        assert payload["machine"] == "lab-host" and payload["person"] == "owner"
         posts.append(payload["windows"])
         if len(posts) == 1:
             raise TimeoutError

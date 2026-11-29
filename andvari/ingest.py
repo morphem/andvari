@@ -28,7 +28,7 @@ def machine() -> str:
 
 
 def person() -> str:
-    return os.environ.get("ANDVARI_PERSON", "krzysztof")
+    return os.environ.get("ANDVARI_PERSON", "owner")
 
 
 @dataclass

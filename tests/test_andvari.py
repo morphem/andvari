@@ -247,7 +247,7 @@ def test_credit_balance_counts_only_credit_rows_in_window_and_converts_pln(conn)
         Row("2026-11-25", "opencode", "gemini-4-pro", 1, 0, 0, 1, None, None),         # unpriced credit
         Row("2027-02-19", "opencode", "gemini-4-neon", 1, 0, 0, 1, None, 7_000_000),   # after expiry
     ]
-    upsert(conn, rows, dt.date(2026, 11, 25), "lab-host", "krzysztof")
+    upsert(conn, rows, dt.date(2026, 11, 25), "lab-host", "owner")
     (cred,) = report.credit_balances(conn, dt.date(2026, 11, 25))
     assert cred["provider"] == "google"
     assert cred["name"] == "Google Cloud Free Trial"
@@ -267,7 +267,7 @@ def test_credit_balance_counts_only_credit_rows_in_window_and_converts_pln(conn)
 def test_credit_balance_adjustment_clamping_and_expiry(conn):
     upsert(conn, [
         Row("2026-11-25", "opencode", "gemini-4-neon", 1, 0, 0, 1, None, 290_000_000),
-    ], dt.date(2026, 11, 25), "lab-host", "krzysztof")
+    ], dt.date(2026, 11, 25), "lab-host", "owner")
     conn.execute("UPDATE credit_pool SET adjustment_usd_micros = 25000000 WHERE provider = 'google'")
     conn.commit()
     (over,) = report.credit_balances(conn, dt.date(2027, 2, 18))
@@ -283,7 +283,7 @@ def test_credit_balance_adjustment_clamping_and_expiry(conn):
 def test_report_includes_credits_section(conn):
     upsert(conn, [
         Row("2026-11-25", "opencode", "gemini-4-neon", 1, 0, 0, 1, None, 50_000_000),
-    ], dt.date(2026, 11, 25), "lab-host", "krzysztof")
+    ], dt.date(2026, 11, 25), "lab-host", "owner")
     text = report.render(conn, dt.date(2026, 11, 20), dt.date(2026, 11, 25))
     assert "Credits: cumulative spend in credit period vs pool" in text
     assert "Google Cloud Free Trial" in text

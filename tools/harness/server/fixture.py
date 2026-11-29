@@ -86,7 +86,7 @@ def _quota(conn: sqlite3.Connection) -> None:
     def at(minutes: int) -> str:
         return (now + dt.timedelta(minutes=minutes)).isoformat(timespec="microseconds").replace("+00:00", "Z")
 
-    db.upsert_quota(conn, "lab-host", "krzysztof", [
+    db.upsert_quota(conn, "lab-host", "owner", [
         dict(provider=provider, pool=pool, window_min=window, used_pct=used,
              resets_at=at(reset) if reset is not None else None, observed_at=at(-age),
              source=source, plan_label=plan)
@@ -116,12 +116,12 @@ def build(path: str, today: dt.date, empty: bool = False) -> dict:
                     if model == "claude-opus-5-5" and ago == RECORD_AGO and machine == "lab-host":
                         scale *= 7  # the record day
                     rows.append(_row(rng, day.isoformat(), model, scale))
-            upsert(conn, rows, today, machine, "krzysztof")
+            upsert(conn, rows, today, machine, "owner")
         day = today.isoformat()
         upsert(conn, [
             Row(day, "opencode", GOOGLE_MODEL, 1000, 0, 10000, 500, None, 10_000_000),
             Row(day, "antigravity", GOOGLE_MODEL, 500, 0, 2000, 100, None, 2_000_000),
-        ], today, "lab-host", "krzysztof")
+        ], today, "lab-host", "owner")
         # Keep the discount active for tests before or after the real promotion.
         conn.execute(
             "INSERT OR REPLACE INTO plan"

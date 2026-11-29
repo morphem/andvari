@@ -1,0 +1,9 @@
+# Copy to deploy.local.sh and set your own values. The file is gitignored.
+#
+# SERVER="docker-host"                 # ssh alias, root on the Unraid host
+# LAN_IP="192.168.1.10"                # host address on the LAN
+# APP_HOST="andvari.example.com"       # public name behind SWAG + Authelia
+# AUTH_HOST="auth.example.com"         # Authelia portal
+# NEIGHBOUR_HOST="demo.example.com"    # a second app for the smoke test
+# SPACES="lab-host:owner:/logs/lab-host"
+# LOG_ROOT="/mnt/user/appdata/lab-host"
