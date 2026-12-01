@@ -117,8 +117,12 @@ step "5/7 Template, SWAG vhost, keys + backup /data (always BEFORE the update)"
 for arg in "$@"; do
   case "$arg" in
     --template)
+      LOG_TARGET="${SPACES##*:}"
+      LOG_MACHINE="${SPACES%%:*}"
       sed -e "s|lab-host:owner:/logs/lab-host|${SPACES}|g" \
+          -e "s|/logs/lab-host|${LOG_TARGET}|g" \
           -e "s|/mnt/user/appdata/lab-host|${LOG_ROOT}|g" \
+          -e "s|Name=\"lab-host|Name=\"${LOG_MACHINE}|g" \
           "unraid/my-${APP_NAME}.xml" > "$tmpdir/my-${APP_NAME}.xml"
       scp -q "$tmpdir/my-${APP_NAME}.xml" "$SERVER:$TEMPLATE"
       ok "template copied" ;;
