@@ -127,7 +127,11 @@ or `--google` to select sources. The collector also runs as `python3 andvari/quo
 Watch mode checks local files every 15 seconds and sends only new observations.
 
 - **Codex:** reads quota events from the newest session files. This read makes no network calls.
-- **Claude Code:** pass the [status line JSON](https://code.claude.com/docs/en/statusline) to
+- **Claude Code:** the collector prefers `GET https://api.anthropic.com/api/oauth/usage` with the
+  OAuth token in `~/.claude/.credentials.json` (the endpoint Claude Code and Paseo read), because
+  Remote Control sessions never render a status line. It caches the result for 5 minutes and
+  falls back to the status line snapshot below. To feed that fallback, pass the
+  [status line JSON](https://code.claude.com/docs/en/statusline) to
   `python3 /absolute/path/to/andvari/andvari/quota_collector.py --claude-statusline` on stdin.
   If there is an existing status line, pass a copy of its input. The collector prints nothing.
   It saves only quota fields to `~/.local/share/andvari-quota/claude.json` with mode 600.

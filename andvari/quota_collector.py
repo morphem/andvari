@@ -20,6 +20,10 @@ GOOGLE_COOLDOWN_S = 300
 WATCH_S = 15
 RECENT_CODEX_FILES = 8
 STATUSLINE_BUDGET_S = 0.25  # Leave time for Python startup within the 0.5 s limit.
+CLAUDE_CREDENTIALS = ".claude/.credentials.json"
+CLAUDE_USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
+CLAUDE_OAUTH_BETA = "oauth-2025-04-20"
+CLAUDE_API_COOLDOWN_S = 300  # The watch loop ticks every 15 s; do not query Anthropic each time.
 
 
 def _object(value) -> dict:
@@ -133,6 +137,42 @@ def parse_claude(data: dict, observed: str) -> list[dict]:
     return windows
 
 
+def read_claude_api(credentials: Path, now: dt.datetime) -> list[dict]:
+    """Read plan limits from the OAuth usage endpoint that Claude Code and Paseo use.
+
+    The statusline only runs in an interactive terminal, so Remote Control sessions never
+    refresh the snapshot. Return an empty list on any failure; the caller falls back to the
+    statusline snapshot.
+    """
+    payload = _object(_read_json(credentials))
+    oauth = _object(payload.get("claudeAiOauth"))
+    token = oauth.get("accessToken")
+    expires = oauth.get("expiresAt")
+    if not isinstance(token, str) or not token:
+        return []
+    if type(expires) in (int, float) and expires <= now.timestamp() * 1000:
+        return []
+    request = urllib.request.Request(CLAUDE_USAGE_URL, headers={
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/json",
+        "anthropic-beta": CLAUDE_OAUTH_BETA,
+    })
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            body = json.loads(response.read())
+    except (OSError, ValueError):
+        return []
+    observed = _utc_text(now)
+    windows = []
+    for name, minutes in (("five_hour", 300), ("seven_day", 10080)):
+        bucket = _object(_object(body).get(name))
+        used = bucket.get("utilization")
+        if _percent(used):
+            windows.append(_window("anthropic", "claude", minutes, used, bucket.get("resets_at"),
+                                   observed, "claude", "Claude Pro"))
+    return windows
+
+
 def parse_google(data: dict, observed: str) -> list[dict]:
     data = _object(data)
     if data.get("status") != "SUCCESS":
@@ -236,6 +276,8 @@ class Collector:
         self.home = home
         self.data = home / ".local/share/andvari-quota"
         self.claude = self.data / "claude.json"
+        self.claude_api_at = 0.0
+        self.claude_api_windows: list[dict] = []
         self.state_path = self.data / "state.json"
         self.codex_cache: dict = {}
         self.url = os.environ.get("ANDVARI_QUOTA_URL") or DEFAULT_URL
@@ -306,7 +348,13 @@ class Collector:
             if "codex" in sources:
                 windows.extend(read_codex(self.home / ".codex/sessions", self.codex_cache))
             if "claude" in sources:
-                windows.extend(_array(_read_json(self.claude)))
+                if time.monotonic() - self.claude_api_at >= CLAUDE_API_COOLDOWN_S:
+                    api = read_claude_api(self.home / CLAUDE_CREDENTIALS,
+                                          dt.datetime.now(dt.UTC))
+                    self.claude_api_at = time.monotonic()
+                    if api:
+                        self.claude_api_windows = api
+                windows.extend(self.claude_api_windows or _array(_read_json(self.claude)))
             ok = True
             if "google" in sources:
                 google, ok = self._google(state, force_google)

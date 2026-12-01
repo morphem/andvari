@@ -430,3 +430,50 @@ def test_collector_posts_json_to_configured_endpoint_without_following_redirects
         finally:
             receiver.shutdown()
             thread.join()
+
+
+def test_claude_api_reads_plan_windows(monkeypatch, tmp_path):
+    credentials = tmp_path / "credentials.json"
+    credentials.write_text(json.dumps({"claudeAiOauth": {
+        "accessToken": "token-123", "expiresAt": 1_800_000_000_000}}))
+    seen = {}
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return None
+
+        def read(self):
+            return json.dumps({
+                "five_hour": {"utilization": 100, "resets_at": "2026-12-01T22:50:00Z"},
+                "seven_day": {"utilization": 71, "resets_at": "2026-12-02T18:00:00Z"},
+            }).encode()
+
+    def urlopen(request, timeout):
+        seen["url"] = request.full_url
+        seen["headers"] = {k.lower(): v for k, v in request.header_items()}
+        seen["timeout"] = timeout
+        return Response()
+
+    monkeypatch.setattr(collector.urllib.request, "urlopen", urlopen)
+    rows = collector.read_claude_api(credentials, dt.datetime(2026, 12, 1, 20, 0, tzinfo=dt.UTC))
+    assert [(r["window_min"], r["used_pct"], r["resets_at"]) for r in rows] == [
+        (300, 100, "2026-12-01T22:50:00.000000Z"),
+        (10080, 71, "2026-12-02T18:00:00.000000Z"),
+    ]
+    assert seen["url"] == collector.CLAUDE_USAGE_URL
+    assert seen["headers"]["authorization"] == "Bearer token-123"
+    assert seen["headers"]["anthropic-beta"] == collector.CLAUDE_OAUTH_BETA
+    assert seen["timeout"] == 15
+
+
+def test_claude_api_skips_expired_or_missing_token(monkeypatch, tmp_path):
+    expired = tmp_path / "expired.json"
+    expired.write_text(json.dumps({"claudeAiOauth": {"accessToken": "t", "expiresAt": 1}}))
+    monkeypatch.setattr(collector.urllib.request, "urlopen",
+                        lambda *args, **kwargs: pytest.fail("no request expected"))
+    now = dt.datetime(2026, 12, 1, tzinfo=dt.UTC)
+    assert collector.read_claude_api(expired, now) == []
+    assert collector.read_claude_api(tmp_path / "missing.json", now) == []
