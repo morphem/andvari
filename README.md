@@ -61,6 +61,8 @@ Server (`andvari/server.py`):
   totals and subscription value at API list price vs pro-rated list and paid plan fees.
 - `GET /api/report?…`: the same text as `andvari report`.
 - `GET /api/quota`: `{"windows": [...], "now": "<UTC timestamp>"}` from SQLite. No provider calls.
+- `GET /api/quota/events` returns `{"resets": [...], "credits": [...], "signals": [...]}` from SQLite.
+  It includes resets from the last 60 days, latest reset credits, and recorded signals.
 - `GET /api/credits`: `{"today": "<YYYY-MM-DD>", "credits": [...]}` with cumulative spend,
   remaining USD/PLN balance, and days until expiry for each active credit pool.
 - `GET /api/insights`: 5–7 ranked facts for the page intro (`andvari/insights.py`):
@@ -111,6 +113,14 @@ The server accepts up to 10 000 windows per request. Use UTC timestamps with `Z`
 `resets_at` and `plan_label` may be null or absent. The API returns `{"accepted": N}`.
 It skips older observations. Status codes: 401 invalid key, 422 invalid body, 503 no server key.
 
+The body can also include `credits` and `signals`, with up to 10 000 records per list.
+`accepted` counts windows. A request with credits or signals alone uses `"windows": []`.
+
+- A credit record includes `provider`, `pool`, `available`, `applicable`, `observed_at`, and `source`.
+  The collector reports both provider counts as integers.
+- A signal record includes `provider`, `name`, `value_json`, and `observed_at`.
+  `value_json` is a string that contains valid JSON of at most 2 000 characters.
+
 Run the collector in **`lab-host`**, not in the Andvari container. Copy the quota key to
 `~/.config/andvari_quota_key` with mode 600. Use `ANDVARI_QUOTA_KEY_FILE` for another path.
 The default URL is `http://192.168.1.10:4195/api/quota/ingest`. Set `ANDVARI_QUOTA_URL` to change it.
@@ -126,7 +136,10 @@ Without a source option, the collector checks all three providers. Use `--codex`
 or `--google` to select sources. The collector also runs as `python3 andvari/quota_collector.py`.
 Watch mode checks local files every 15 seconds and sends only new observations.
 
-- **Codex:** reads quota events from the newest session files. This read makes no network calls.
+- **Codex:** reads the quota windows and both reset credit counts from the Codex usage API.
+  It uses the Codex CLI credentials in `~/.codex/auth.json` and probes at most once every five
+  minutes in watch mode. If the API provides no windows, it reads quota events from local session
+  files. Provider account details stay out of quota uploads.
 - **Claude Code:** the collector prefers `GET https://api.anthropic.com/api/oauth/usage` with the
   OAuth token in `~/.claude/.credentials.json` (the endpoint Claude Code and Paseo read), because
   Remote Control sessions never render a status line. It caches the result for 5 minutes and
@@ -136,6 +149,9 @@ Watch mode checks local files every 15 seconds and sends only new observations.
   If there is an existing status line, pass a copy of its input. The collector prints nothing.
   It saves only quota fields to `~/.local/share/andvari-quota/claude.json` with mode 600.
   Add `--push` to start a detached upload. Otherwise, use `--watch` or `--once` to upload.
+  The API reader also reports new non-null top-level fields as signals. It excludes known fields
+  and skips values whose JSON exceeds 2 000 characters. The live check on 2026-12-10 added
+  `member_dashboard_available` to the exclusion list.
 - **Google:** needs the authenticated `agy` CLI in `PATH`. It checks the latest conversation DB
   modification time before running `/usage`. A probe starts a five-minute cooldown, even on
   error. `--force-google` ignores the cooldown and modification time for one run.
@@ -171,6 +187,19 @@ ANDVARI_LOOP=0 uv run uvicorn andvari.server:app --port 4199   # page + API on t
     ccusage's prices.
   - `plan`: monthly list fee and optional `paid_usd_micros` with `valid_from` (see below).
   - `quota_window`: the latest observation per machine, person, provider, pool, and window length.
+  - `quota_observation`: accepted changes to usage or reset time for the same key.
+    Reset times less than 60 seconds apart count as equal for history.
+  - `quota_reset`: usage drops of at least 10 percentage points between consecutive history rows.
+    A drop before the previous reset time is manual. All other drops are natural.
+    `credit_used=1` indicates an observed drop in available reset credits for the same machine,
+    person, provider, and pool. The manual reset must fall between the two credit observations
+    and within the five minutes up to and including the newer observation.
+    The server matches resets already recorded when it receives the count, including resets
+    from the same request.
+  - `quota_credit`: latest available and applicable reset credit counts for each machine, person,
+    provider, and pool.
+  - `quota_signal`: first and last observation times and the latest JSON value for each machine,
+    person, provider, and signal name.
   - `credit_pool`: credit grants with start/expiry dates, optional manual spend adjustment in
     micro-dollars, and optional PLN/USD rate in micro-PLN.
 

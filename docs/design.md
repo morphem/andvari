@@ -81,8 +81,9 @@ person, provider, pool, and window length. Equal timestamps may replace a row. O
 do not replace a row. The server normalizes the observed and reset times to UTC before storage.
 SQLite compares the fixed-width timestamps during the upsert.
 
-The [collector](../andvari/quota_collector.py) runs in `lab-host`. It reads Codex quota
-events and the Claude Code status line. It does not extract token counts from either source.
+The [collector](../andvari/quota_collector.py) runs in `lab-host`. It reads the Codex and
+Claude Code quota APIs. Codex session quota events and the Claude Code status line serve as
+fallbacks. The collector handles quota data only.
 Google Antigravity uses `agy /usage` because the conversation DB does not report quota.
 The collector checks the conversation DB modification time and limits the probe rate.
 It excludes partner pools with no use and no active reset.
@@ -145,15 +146,19 @@ result as an estimate.
    - Google Antigravity: `agy /usage` has no reset count. Google also reset quotas for all
      users; weekly windows stay fixed. Observe only.
 
-   To do:
-   - Add a history table (for example `quota_observation`) next to `quota_window`. Append
-     each accepted observation; keep `quota_window` as the latest-value view.
-   - Detect a reset per window: `used_pct` drops sharply. Before `resets_at` = `manual`;
-     at or after `resets_at` = `natural`. For Codex, a drop of `available_count` confirms a
-     manual reset.
-   - Store reset-credit counts per provider and pool.
-   - Show reset markers on the daily chart, and optionally a "% of weekly limit" line next to
-     the cost at API list price.
+   Backend work complete:
+   - Store accepted usage changes and reset-time changes in `quota_observation`. Keep the latest
+     value in `quota_window`. Treat reset times less than 60 seconds apart as equal for history.
+   - Record usage drops of at least 10 percentage points in `quota_reset`. A drop before the
+     previous reset time is manual. All other drops are natural.
+   - Store the latest Codex reset credit counts in `quota_credit`. A decrease supplies evidence
+     for a manual reset in the same machine, person, provider, and pool within five minutes.
+   - Store unknown non-null Anthropic fields in `quota_signal`. The identity of any Anthropic
+     reset field remains open until the provider offers another reset.
+   - Serve recent resets, current reset credits, and signals through `GET /api/quota/events`.
+
+   Page work remains open. Show reset markers on the daily chart. Consider a weekly limit
+   percentage line alongside the cost at API list price.
 9. **"Now" advisor** (owner, 2026-12-10). At the top of the page: the current state of every
    limit (5-hour, weekly, reset credits, credit pools) and a ranked "use this first" list for
    the current hour. Also watch the OpenCode Go model list for new models and quota changes.
