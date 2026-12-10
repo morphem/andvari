@@ -79,6 +79,73 @@ def test_db_upsert_keeps_newer_observation():
     conn.close()
 
 
+def test_quota_history_records_changes_and_ignores_reset_jitter():
+    with db.connect(":memory:") as conn:
+        rows = [
+            window(),
+            window(observed_at="2026-11-25T20:01:00Z", resets_at="2026-11-26T00:01:00.999999Z"),
+            window(observed_at="2026-11-25T20:02:00Z", resets_at="2026-11-26T00:01:01Z"),
+            window(observed_at="2026-11-25T20:03:00Z", resets_at="2026-11-26T00:01:01Z",
+                   used_pct=10),
+            window(observed_at="2026-11-25T20:04:00Z", resets_at=None, used_pct=10),
+            window(observed_at="2026-11-25T20:05:00Z", resets_at=None, used_pct=10),
+        ]
+        assert db.upsert_quota(conn, "lab", "owner", rows) == 6
+        assert db.upsert_quota(conn, "lab", "owner", rows) == 1
+        # A change in the source alone still updates the latest observation.
+        newest = rows[-1] | {"source": "other"}
+        assert db.upsert_quota(conn, "lab", "owner", [newest]) == 1
+        history = conn.execute("SELECT used_pct, resets_at, source FROM quota_observation ORDER BY rowid")
+        assert [tuple(row) for row in history] == [
+            (9, RESET, "codex"), (9, rows[2]["resets_at"], "codex"),
+            (10, rows[3]["resets_at"], "codex"), (10, None, "codex"),
+        ]
+        assert dict(conn.execute("SELECT * FROM quota_window").fetchone()) == {
+            "machine": "lab", "person": "owner", **newest,
+        }
+    conn.close()
+
+
+def test_quota_history_detects_weekly_only_manual_reset_and_natural_reset():
+    with db.connect(":memory:") as conn:
+        short = window(used_pct=72)
+        weekly = window(window_min=10080, used_pct=19.9, resets_at="2026-11-30T00:00:00Z")
+        assert db.upsert_quota(conn, "lab", "owner", [short, weekly]) == 2
+        next_time = {"observed_at": "2026-11-25T21:00:00.000000Z"}
+        assert db.upsert_quota(conn, "lab", "owner",
+                               [short | next_time, weekly | next_time | {"used_pct": 9.9}]) == 2
+        # A drop of less than ten points does not count.
+        assert db.upsert_quota(conn, "lab", "owner",
+                               [short | next_time | {"used_pct": 62.01}]) == 1
+        assert db.upsert_quota(conn, "lab", "owner", [short | {
+            "observed_at": RESET, "used_pct": 0, "resets_at": "2026-11-26T05:00:01Z"}]) == 1
+        events = conn.execute("""
+            SELECT window_min, detected_at, before_pct, after_pct, kind, credit_used
+            FROM quota_reset ORDER BY rowid
+        """)
+        assert [tuple(row) for row in events] == [
+            (10080, next_time["observed_at"], 19.9, 9.9, "manual", 0),
+            (300, RESET, 62.01, 0, "natural", 0),
+        ]
+    conn.close()
+
+
+def test_quota_history_migration_preserves_latest_window(tmp_path):
+    path = tmp_path / "old.sqlite"
+    conn = db.connect(path)
+    db.upsert_quota(conn, "lab", "owner", [window(used_pct=90)])
+    conn.executescript("DROP TABLE quota_observation; DROP TABLE quota_reset;")
+    conn.close()
+
+    conn = db.connect(path)
+    assert conn.execute("SELECT used_pct FROM quota_window").fetchone()[0] == 90
+    assert conn.execute("SELECT COUNT(*) FROM quota_observation").fetchone()[0] == 0
+    assert db.upsert_quota(conn, "lab", "owner", [window(used_pct=0)]) == 1
+    assert conn.execute("SELECT COUNT(*) FROM quota_observation").fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM quota_reset").fetchone()[0] == 0
+    conn.close()
+
+
 def test_ingest_needs_separate_key(client):
     payload = body(window())
     for headers in ({}, {"Authorization": f"Bearer {KEY}"}, {"X-Quota-Key": "daily-ingest-key"},

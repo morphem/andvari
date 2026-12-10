@@ -1,10 +1,14 @@
 """SQLite schema and connection."""
 
+import datetime as dt
 import os
 import sqlite3
+from decimal import Decimal
 from pathlib import Path
 
 DEFAULT_DB = Path.home() / ".local/share/andvari/andvari.sqlite"
+QUOTA_RESET_DROP_PCT = 10
+QUOTA_RESET_JITTER_S = 60
 
 SCHEMA = """
 -- One row per local day (Europe/Warsaw), machine, person, source and model.
@@ -73,6 +77,34 @@ CREATE TABLE IF NOT EXISTS quota_window (
     plan_label TEXT,
     PRIMARY KEY (machine, person, provider, pool, window_min)
 );
+
+CREATE TABLE IF NOT EXISTS quota_observation (
+    machine     TEXT    NOT NULL,
+    person      TEXT    NOT NULL,
+    provider    TEXT    NOT NULL,
+    pool        TEXT    NOT NULL,
+    window_min  INTEGER NOT NULL,
+    used_pct    REAL    NOT NULL,
+    resets_at   TEXT,
+    observed_at TEXT    NOT NULL,
+    source      TEXT    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS quota_observation_window
+    ON quota_observation (machine, person, provider, pool, window_min);
+
+CREATE TABLE IF NOT EXISTS quota_reset (
+    machine     TEXT    NOT NULL,
+    person      TEXT    NOT NULL,
+    provider    TEXT    NOT NULL,
+    pool        TEXT    NOT NULL,
+    window_min  INTEGER NOT NULL,
+    detected_at TEXT    NOT NULL,
+    before_pct  REAL    NOT NULL,
+    after_pct   REAL    NOT NULL,
+    kind        TEXT    NOT NULL CHECK (kind IN ('manual', 'natural')),
+    credit_used INTEGER NOT NULL DEFAULT 0 CHECK (credit_used IN (0, 1))
+);
+CREATE INDEX IF NOT EXISTS quota_reset_detected_at ON quota_reset (detected_at);
 
 -- Credit pools (for example Google Cloud Free Trial): amounts in integer micro-dollars.
 -- adjustment_usd_micros shifts spent credit for spend outside usage_daily (positive = more spent).
@@ -167,10 +199,51 @@ def connect(path: Path | str | None = None) -> sqlite3.Connection:
     return conn
 
 
+def _same_reset(before: str | None, after: str | None) -> bool:
+    if before == after:
+        return True
+    if before is None or after is None:
+        return False
+    seconds = (dt.datetime.fromisoformat(after) - dt.datetime.fromisoformat(before)).total_seconds()
+    return abs(seconds) < QUOTA_RESET_JITTER_S
+
+
+def _append_quota_observation(conn: sqlite3.Connection, row: dict) -> None:
+    previous = conn.execute("""
+        SELECT used_pct, resets_at FROM quota_observation
+        WHERE machine = :machine AND person = :person AND provider = :provider
+          AND pool = :pool AND window_min = :window_min
+        ORDER BY rowid DESC LIMIT 1
+    """, row).fetchone()
+    if previous and previous["used_pct"] == row["used_pct"] and _same_reset(
+            previous["resets_at"], row["resets_at"]):
+        return
+    conn.execute("""
+        INSERT INTO quota_observation
+            (machine, person, provider, pool, window_min, used_pct, resets_at, observed_at, source)
+        VALUES (:machine, :person, :provider, :pool, :window_min, :used_pct, :resets_at,
+                :observed_at, :source)
+    """, row)
+    if previous:
+        drop = Decimal(str(previous["used_pct"])) - Decimal(str(row["used_pct"]))
+        if drop >= QUOTA_RESET_DROP_PCT:
+            reset = previous["resets_at"]
+            kind = "manual" if reset and row["observed_at"] < reset else "natural"
+            conn.execute("""
+                INSERT INTO quota_reset
+                    (machine, person, provider, pool, window_min, detected_at, before_pct, after_pct, kind)
+                VALUES (:machine, :person, :provider, :pool, :window_min, :observed_at,
+                        :before_pct, :used_pct, :kind)
+            """, {**row, "before_pct": previous["used_pct"], "kind": kind})
+
+
 def upsert_quota(conn: sqlite3.Connection, machine: str, person: str, windows: list[dict]) -> int:
     """Store observations with UTC timestamps in fixed-width ISO format."""
+    accepted = 0
     with conn:
-        cursor = conn.executemany("""
+        for window in windows:
+            row = {**window, "machine": machine, "person": person}
+            cursor = conn.execute("""
             INSERT INTO quota_window
                 (machine, person, provider, pool, window_min, used_pct,
                  resets_at, observed_at, source, plan_label)
@@ -181,5 +254,8 @@ def upsert_quota(conn: sqlite3.Connection, machine: str, person: str, windows: l
                 observed_at = excluded.observed_at, source = excluded.source,
                 plan_label = excluded.plan_label
             WHERE excluded.observed_at >= quota_window.observed_at
-        """, ({**window, "machine": machine, "person": person} for window in windows))
-    return cursor.rowcount
+            """, row)
+            if cursor.rowcount:
+                accepted += 1
+                _append_quota_observation(conn, row)
+    return accepted
