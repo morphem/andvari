@@ -6,3 +6,4 @@ tools/harness/node_modules/
 tools/harness/out/
 tools/harness/.cache/
 deploy.local.sh
+.claude/settings.local.json
