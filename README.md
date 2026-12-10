@@ -47,6 +47,14 @@ copies the SWAG vhost and reloads SWAG. Repo: https://github.com/morphem/andvari
 GHCR package is public, like lab and brokkr, because Unraid pulls without credentials; the image
 holds code only (no usage data, no keys).
 
+CI (`ci.yml`) and the image build (`docker-publish.yml`) run on the self-hosted runner on the
+mini PC X1-255 (`ci-runner@andvari.service`, labels `self-hosted`, `x1-255`; one job at a
+time). It uses the shared caches in `~/ci/cache` there (uv, npm, Playwright, buildx in
+`buildx/andvari`) and holds no secrets. When X1-255 is off, start the workflows with
+`gh workflow run <file> -f runner=github`, or set the repository variable
+`ANDVARI_CI_RUNNER=github` before you push. Pull requests from forks always run on GitHub.
+`deploy.sh` waits for both runs in the same way on either runner.
+
 For the first 0.8.0 deploy, use `./deploy.sh --template --swag`. SWAG must answer 404 for the
 quota ingest path before the script updates the container. Step 5 creates the separate quota key.
 

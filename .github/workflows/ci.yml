@@ -79,7 +79,11 @@ jobs:
         timeout-minutes: 10
         working-directory: tools/harness
         # X1-255 has the system libraries already and no root to install them with. The browser
-        # cache is shared between runners, so the install takes a lock.
+        # cache is shared between runners, so the install takes a lock. Each runner sandbox sees
+        # only its own workspace, so Playwright's clean-up would delete the browsers of the other
+        # runners: PLAYWRIGHT_SKIP_BROWSER_GC stops it (ci-prune caps the cache instead).
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_GC: ${{ runner.environment == 'self-hosted' && '1' || '' }}
         run: |
           if [ "$RUNNER_ENVIRONMENT" = github-hosted ]; then
             npx playwright install --with-deps chromium
