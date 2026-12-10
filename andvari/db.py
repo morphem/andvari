@@ -77,6 +77,7 @@ CREATE TABLE IF NOT EXISTS quota_window (
     observed_at TEXT   NOT NULL,
     source     TEXT    NOT NULL,
     plan_label TEXT,
+    status     TEXT CHECK (status IN ('ok', 'rate-limited')),
     PRIMARY KEY (machine, person, provider, pool, window_min)
 );
 
@@ -196,6 +197,17 @@ def _add_paid_plan_fee(conn: sqlite3.Connection) -> None:
             conn.execute("ALTER TABLE plan ADD COLUMN paid_usd_micros INTEGER")
 
 
+def _add_quota_status(conn: sqlite3.Connection) -> None:
+    query = "SELECT 1 FROM pragma_table_info('quota_window') WHERE name='status'"
+    if conn.execute(query).fetchone():
+        return
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if not conn.execute(query).fetchone():
+            conn.execute("ALTER TABLE quota_window ADD COLUMN status TEXT"
+                         " CHECK (status IN ('ok', 'rate-limited'))")
+
+
 def connect(path: Path | str | None = None) -> sqlite3.Connection:
     path = Path(path) if path else db_path()
     if str(path) != ":memory:":
@@ -207,6 +219,7 @@ def connect(path: Path | str | None = None) -> sqlite3.Connection:
     _drop_source_check(conn)
     conn.executescript(SCHEMA)
     _add_paid_plan_fee(conn)
+    _add_quota_status(conn)
     conn.executemany(
         "INSERT OR IGNORE INTO plan"
         " (provider, name, fee_usd_micros, valid_from, note, paid_usd_micros)"
@@ -297,17 +310,17 @@ def upsert_quota(conn: sqlite3.Connection, machine: str, person: str, windows: l
         if not conn.in_transaction:
             conn.execute("BEGIN IMMEDIATE")
         for window in windows:
-            row = {**window, **identity}
+            row = {"status": None, **window, **identity}
             cursor = conn.execute("""
             INSERT INTO quota_window
                 (machine, person, provider, pool, window_min, used_pct,
-                 resets_at, observed_at, source, plan_label)
+                 resets_at, observed_at, source, plan_label, status)
             VALUES (:machine, :person, :provider, :pool, :window_min, :used_pct,
-                    :resets_at, :observed_at, :source, :plan_label)
+                    :resets_at, :observed_at, :source, :plan_label, :status)
             ON CONFLICT (machine, person, provider, pool, window_min) DO UPDATE SET
                 used_pct = excluded.used_pct, resets_at = excluded.resets_at,
                 observed_at = excluded.observed_at, source = excluded.source,
-                plan_label = excluded.plan_label
+                plan_label = excluded.plan_label, status = excluded.status
             WHERE excluded.observed_at >= quota_window.observed_at
             """, row)
             if cursor.rowcount:

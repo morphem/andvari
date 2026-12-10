@@ -14,7 +14,7 @@ import threading
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
@@ -300,6 +300,7 @@ class QuotaWindow(BaseModel):
     observed_at: QuotaTimestamp
     source: str = Field(pattern=NAME_RE.pattern)
     plan_label: str | None = Field(None, min_length=1, max_length=128)
+    status: Literal["ok", "rate-limited"] | None = None
 
 
 class QuotaCredit(BaseModel):
