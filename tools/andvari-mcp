@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+script_path="$(readlink -f -- "${BASH_SOURCE[0]}")"
+repo_dir="$(cd -- "$(dirname -- "$script_path")/.." && pwd)"
+export PYTHONPATH="$repo_dir${PYTHONPATH:+:$PYTHONPATH}"
+exec python3 -m andvari.mcp_server
