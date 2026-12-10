@@ -30,7 +30,7 @@ def model(ident="model", *, removed_at=None, rules=None):
             "removed_at": removed_at, "multipliers_json": json.dumps(rules)}
 
 
-def test_rank_uses_newest_windows_and_spends_reset_credits_as_extra_room():
+def test_rank_uses_newest_windows_and_does_not_count_reset_credits_as_room():
     windows = [window("openai", "codex", 90), window("openai", "codex", 1, age=1),
                window("anthropic", "claude", 60), window("google", "gemini", 20, reset_in=20, age=3),
                window("google", "partner", 15, reset_in=1),
@@ -39,10 +39,10 @@ def test_rank_uses_newest_windows_and_spends_reset_credits_as_extra_room():
     result = advisor.advise(windows, [credit(0, age=1), credit(1)], [model()], NOW)
     ranking = result["ranking"]
     assert [(r["pool"], r["reason_code"]) for r in ranking] == [
-        ("codex", "credits_available"), ("claude", "expires_soon"), ("gemini", "stale"),
-        ("go", "peak_multiplier"), ("partner", "blocked_5h"),
+        ("claude", "expires_soon"), ("gemini", "stale"), ("go", "peak_multiplier"),
+        ("codex", "credits_available"), ("partner", "blocked_5h"),
     ]
-    assert ranking[0]["params"]["effective_burn_pct_per_hour"] == 13.75
+    assert ranking[0]["params"]["burn_pct_per_hour"] == 5
     pools = {p["pool"]: p for p in result["pools"]}
     codex = pools["codex"]
     assert codex["burn_pct_per_hour"] == 1.25 and codex["safe_to_exhaust"]

@@ -177,8 +177,6 @@ def _rank_entry(pool: dict) -> dict:
     else:
         code = "plenty_left"
     params = {"weekly_hours_to_reset": hours, "burn_pct_per_hour": pool["burn_pct_per_hour"],
-              "effective_burn_pct_per_hour": (pool["burn_pct_per_hour"] + available * FULL_PCT / hours
-                                               if hours else None),
               "credits_available": available, "blocked_until": pool["blocked_until"],
               "peak_models": peaks}
     return {"provider": pool["provider"], "pool": pool["pool"], "reason_code": code, "params": params}
@@ -196,7 +194,8 @@ def advise(windows, credits, models, now: dt.datetime) -> dict:
     ranked = []
     for pool in pools:
         entry = _rank_entry(pool)
-        score = entry["params"]["effective_burn_pct_per_hour"]
+        # Reset credits are a reserve, not capacity that expires, so they do not raise the score.
+        score = entry["params"]["burn_pct_per_hour"]
         ranked.append(((pool["blocked"], score is None, -(score or 0)), entry))
     ranked.sort(key=lambda pair: pair[0])
     return {"generated_at": _utc_text(now), "pools": pools, "ranking": [entry for _, entry in ranked]}

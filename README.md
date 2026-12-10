@@ -93,8 +93,8 @@ An active weekly or billing-month `rate-limited` status also blocks. The last bl
 sets `blocked_until`, or the field is null if any blocking reset time is unknown.
 
 The ranking puts unblocked pools first and sorts each group by descending burn rate.
-Each available reset credit adds 100 percentage points of capacity for ranking.
-  A pool with reset credits has `safe_to_exhaust: true`. Equal scores use provider and pool order.
+Reset credits do not change the score: they are a reserve, not capacity that expires.
+A pool with reset credits has `safe_to_exhaust: true`. Equal scores use provider and pool order.
 Each ranking row contains `provider`, `pool`, `reason_code`, and `params` without sentence text.
 Reason codes include `blocked_5h`, `blocked_weekly`, `blocked_monthly`, `stale`, `credits_available`,
 `peak_multiplier`, `weekly_unknown`, `expires_soon` (24 hours or less), and `plenty_left`.
