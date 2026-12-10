@@ -7,7 +7,7 @@ import subprocess
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from io import StringIO
+from io import BytesIO, StringIO
 from pathlib import Path
 
 import pytest
@@ -347,6 +347,45 @@ def test_codex_skips_files_outside_recent_set_and_reuses_cache(tmp_path, monkeyp
     assert len(reads) == count
 
 
+def test_codex_api_reads_quota_and_reset_credits(tmp_path, monkeypatch):
+    auth = tmp_path / "auth.json"
+    auth.write_text('{"tokens":{"access_token":"test-token","account_id":"test-account"}}')
+    fixture = Path(__file__).with_name("fixtures") / "codex-quota.json"
+
+    def open_usage(request, timeout):
+        assert request.full_url == collector.CODEX_USAGE_URL
+        assert {k.lower(): v for k, v in request.header_items()} == {
+            "authorization": "Bearer test-token", "chatgpt-account-id": "test-account",
+            "accept": "application/json",
+        }
+        assert timeout == 15
+        return fixture.open("rb")
+
+    monkeypatch.setattr(collector.urllib.request, "urlopen", open_usage)
+    rows, credit = collector.read_codex_api(auth, dt.datetime.fromisoformat(OBSERVED))
+    assert rows == [
+        window(resets_at="2026-11-24T20:06:35.000000Z"),
+        window(window_min=10080, used_pct=56, resets_at="2026-11-29T00:22:22.000000Z"),
+    ]
+    assert credit == {"provider": "openai", "pool": "codex", "available": 2, "applicable": 0,
+                      "observed_at": OBSERVED, "source": "codex"}
+
+
+def test_codex_api_returns_empty_on_failure(tmp_path, monkeypatch):
+    auth = tmp_path / "auth.json"
+    now = dt.datetime.fromisoformat(OBSERVED)
+    assert collector.read_codex_api(auth, now) == ([], None)
+    auth.write_text('{"tokens":{"access_token":"test-token","account_id":"test-account"}}')
+
+    def broken(*args, **kwargs):
+        raise TimeoutError
+
+    monkeypatch.setattr(collector.urllib.request, "urlopen", broken)
+    assert collector.read_codex_api(auth, now) == ([], None)
+    monkeypatch.setattr(collector.urllib.request, "urlopen", lambda *a, **k: BytesIO(b"{"))
+    assert collector.read_codex_api(auth, now) == ([], None)
+
+
 def claude_data():
     return {"rate_limits": {
         "five_hour": {"used_percentage": 21.5, "resets_at": 1795550795},
@@ -463,6 +502,50 @@ def local(tmp_path, monkeypatch):
     return c
 
 
+def test_collector_retries_api_upload_and_uses_codex_log_during_cooldown(local, monkeypatch):
+    now, probes, log_reads, posts = [0], [], [], []
+    api_window = window()
+    log_window = window(observed_at="2026-11-25T20:01:00.000000Z")
+    credit = {"provider": "openai", "pool": "codex", "available": 2, "applicable": 0,
+              "observed_at": OBSERVED, "source": "codex"}
+    signal = {"provider": "anthropic", "name": "possible_reset", "value_json": "true",
+              "observed_at": OBSERVED}
+
+    def codex_api(path, _):
+        assert path == local.home / collector.CODEX_AUTH
+        probes.append(now[0])
+        return ([api_window], credit) if len(probes) == 1 else ([], None)
+
+    def codex_log(path, cache):
+        assert path == local.home / ".codex/sessions" and cache is local.codex_cache
+        log_reads.append(now[0])
+        return [log_window]
+
+    def post(_url, _key, payload):
+        posts.append(payload)
+        if len(posts) == 1:
+            raise TimeoutError
+
+    monkeypatch.setattr(collector.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(collector, "read_codex_api", codex_api)
+    monkeypatch.setattr(collector, "read_codex", codex_log)
+    monkeypatch.setattr(collector, "read_claude_api", lambda *_: ([], [signal]))
+    monkeypatch.setattr(collector, "_post", post)
+
+    assert not local.collect({"codex", "claude"})
+    assert local.collect({"codex", "claude"})
+    now[0] = collector.CODEX_API_COOLDOWN_S - 1
+    assert local.collect({"codex", "claude"})
+    assert probes == [0] and log_reads == []
+    assert posts == [body(api_window, credits=[credit], signals=[signal])] * 2
+    now[0] += 1
+    assert local.collect({"codex", "claude"})
+    now[0] += 1
+    assert local.collect({"codex", "claude"})
+    assert probes == [0, 300] and log_reads == [300, 301]
+    assert posts[2:] == [body(log_window)]
+
+
 def test_google_gate_checks_mtime_cooldown_force_and_failure(local, monkeypatch):
     now, probes, sent = [1000], [], []
     monkeypatch.setattr(collector.time, "time", lambda: now[0])
@@ -577,7 +660,7 @@ def test_collector_posts_json_to_configured_endpoint_without_following_redirects
             thread.join()
 
 
-def test_claude_api_reads_plan_windows(monkeypatch, tmp_path):
+def test_claude_api_reads_plan_windows_and_unknown_signals(monkeypatch, tmp_path):
     credentials = tmp_path / "credentials.json"
     credentials.write_text(json.dumps({"claudeAiOauth": {
         "accessToken": "token-123", "expiresAt": 1_800_000_000_000}}))
@@ -594,6 +677,10 @@ def test_claude_api_reads_plan_windows(monkeypatch, tmp_path):
             return json.dumps({
                 "five_hour": {"utilization": 100, "resets_at": "2026-12-01T22:50:00Z"},
                 "seven_day": {"utilization": 71, "resets_at": "2026-12-02T18:00:00Z"},
+                "member_dashboard_available": True, "extra_usage": {}, "limits": [],
+                "meter": {}, "seven_day_breakdown": {}, "spend": {},
+                "unused_offer": None, "possible_reset": {"available": 1},
+                "zero_value": 0, "oversize": "x" * 2000, "exact_limit": "x" * 1998,
             }).encode()
 
     def urlopen(request, timeout):
@@ -603,7 +690,8 @@ def test_claude_api_reads_plan_windows(monkeypatch, tmp_path):
         return Response()
 
     monkeypatch.setattr(collector.urllib.request, "urlopen", urlopen)
-    rows = collector.read_claude_api(credentials, dt.datetime(2026, 12, 1, 20, 0, tzinfo=dt.UTC))
+    now = dt.datetime(2026, 12, 1, 20, 0, tzinfo=dt.UTC)
+    rows, signals = collector.read_claude_api(credentials, now)
     assert [(r["window_min"], r["used_pct"], r["resets_at"]) for r in rows] == [
         (300, 100, "2026-12-01T22:50:00.000000Z"),
         (10080, 71, "2026-12-02T18:00:00.000000Z"),
@@ -612,6 +700,12 @@ def test_claude_api_reads_plan_windows(monkeypatch, tmp_path):
     assert seen["headers"]["authorization"] == "Bearer token-123"
     assert seen["headers"]["anthropic-beta"] == collector.CLAUDE_OAUTH_BETA
     assert seen["timeout"] == 15
+    assert signals == [
+        {"provider": "anthropic", "observed_at": "2026-12-01T20:00:00.000000Z",
+         "name": name, "value_json": json.dumps(value, separators=(",", ":"))}
+        for name, value in (("possible_reset", {"available": 1}), ("zero_value", 0),
+                            ("exact_limit", "x" * 1998))
+    ]
 
 
 def test_claude_api_skips_expired_or_missing_token(monkeypatch, tmp_path):
@@ -620,5 +714,5 @@ def test_claude_api_skips_expired_or_missing_token(monkeypatch, tmp_path):
     monkeypatch.setattr(collector.urllib.request, "urlopen",
                         lambda *args, **kwargs: pytest.fail("no request expected"))
     now = dt.datetime(2026, 12, 1, tzinfo=dt.UTC)
-    assert collector.read_claude_api(expired, now) == []
-    assert collector.read_claude_api(tmp_path / "missing.json", now) == []
+    assert collector.read_claude_api(expired, now) == ([], [])
+    assert collector.read_claude_api(tmp_path / "missing.json", now) == ([], [])

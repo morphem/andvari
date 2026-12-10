@@ -4,6 +4,7 @@ import argparse
 import datetime as dt
 import fcntl
 import heapq
+import http.client
 import json
 import os
 import signal
@@ -20,10 +21,18 @@ GOOGLE_COOLDOWN_S = 300
 WATCH_S = 15
 RECENT_CODEX_FILES = 8
 STATUSLINE_BUDGET_S = 0.25  # Leave time for Python startup within the 0.5 s limit.
+CODEX_AUTH = ".codex/auth.json"
+CODEX_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage"
+CODEX_API_COOLDOWN_S = 300
 CLAUDE_CREDENTIALS = ".claude/.credentials.json"
 CLAUDE_USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
 CLAUDE_OAUTH_BETA = "oauth-2025-04-20"
 CLAUDE_API_COOLDOWN_S = 300  # The watch loop ticks every 15 s; do not query Anthropic each time.
+CLAUDE_API_IGNORED_KEYS = {
+    "five_hour", "seven_day", "extra_usage", "limits", "meter", "spend",
+    "seven_day_breakdown", "member_dashboard_available", "email", "user_id", "account_id",
+}
+SIGNAL_VALUE_LIMIT = 2000
 
 
 def _object(value) -> dict:
@@ -125,6 +134,42 @@ def read_codex(sessions: Path, cache: dict | None = None) -> list[dict]:
                key=lambda rows: rows[0]["observed_at"], default=[])
 
 
+def read_codex_api(auth_path: Path, now: dt.datetime) -> tuple[list[dict], dict | None]:
+    """Read quota windows and reset credits with the Codex CLI token."""
+    try:
+        tokens = _object(_object(_read_json(auth_path)).get("tokens"))
+        token, account = tokens.get("access_token"), tokens.get("account_id")
+        if not isinstance(token, str) or not token or not isinstance(account, str) or not account:
+            return [], None
+        request = urllib.request.Request(CODEX_USAGE_URL, headers={"Accept": "application/json"})
+        request.add_unredirected_header("Authorization", f"Bearer {token}")
+        request.add_unredirected_header("ChatGPT-Account-Id", account)
+        with urllib.request.urlopen(request, timeout=15) as response:
+            body = _object(json.load(response))
+
+        observed = _utc_text(now)
+        plan = "ChatGPT Plus" if body.get("plan_type") == "plus" else None
+        limits = _object(body.get("rate_limit"))
+        windows = []
+        for name in ("primary_window", "secondary_window"):
+            bucket = _object(limits.get(name))
+            used, seconds = bucket.get("used_percent"), bucket.get("limit_window_seconds")
+            if _percent(used) and type(seconds) is int and seconds in (18000, 604800):
+                windows.append(_window("openai", "codex", seconds // 60, used, bucket.get("reset_at"),
+                                       observed, "codex", plan))
+        counts = _object(body.get("rate_limit_reset_credits"))
+        available = counts.get("available_count")
+        applicable = counts.get("applicable_available_count")
+        credit = None
+        if all(type(count) is int and 0 <= count <= 2**63 - 1 for count in (available, applicable)):
+            credit = {"provider": "openai", "pool": "codex", "available": available,
+                      "applicable": applicable, "observed_at": observed, "source": "codex"}
+        return windows, credit
+    except Exception:
+        # A local quota read must still work when the provider API fails.
+        return [], None
+
+
 def parse_claude(data: dict, observed: str) -> list[dict]:
     limits = _object(_object(data).get("rate_limits"))
     windows = []
@@ -137,21 +182,20 @@ def parse_claude(data: dict, observed: str) -> list[dict]:
     return windows
 
 
-def read_claude_api(credentials: Path, now: dt.datetime) -> list[dict]:
+def read_claude_api(credentials: Path, now: dt.datetime) -> tuple[list[dict], list[dict]]:
     """Read plan limits from the OAuth usage endpoint that Claude Code and Paseo use.
 
     The statusline only runs in an interactive terminal, so Remote Control sessions never
-    refresh the snapshot. Return an empty list on any failure; the caller falls back to the
-    statusline snapshot.
+    refresh the snapshot. The caller can use the statusline snapshot if the request fails.
     """
     payload = _object(_read_json(credentials))
     oauth = _object(payload.get("claudeAiOauth"))
     token = oauth.get("accessToken")
     expires = oauth.get("expiresAt")
     if not isinstance(token, str) or not token:
-        return []
+        return [], []
     if type(expires) in (int, float) and expires <= now.timestamp() * 1000:
-        return []
+        return [], []
     request = urllib.request.Request(CLAUDE_USAGE_URL, headers={
         "Authorization": f"Bearer {token}",
         "Accept": "application/json",
@@ -159,18 +203,29 @@ def read_claude_api(credentials: Path, now: dt.datetime) -> list[dict]:
     })
     try:
         with urllib.request.urlopen(request, timeout=15) as response:
-            body = json.loads(response.read())
-    except (OSError, ValueError):
-        return []
+            body = _object(json.load(response))
+    except (OSError, ValueError, RecursionError, http.client.HTTPException):
+        return [], []
     observed = _utc_text(now)
     windows = []
     for name, minutes in (("five_hour", 300), ("seven_day", 10080)):
-        bucket = _object(_object(body).get(name))
+        bucket = _object(body.get(name))
         used = bucket.get("utilization")
         if _percent(used):
             windows.append(_window("anthropic", "claude", minutes, used, bucket.get("resets_at"),
                                    observed, "claude", "Claude Pro"))
-    return windows
+    signals = []
+    for name, value in body.items():
+        if not name or name in CLAUDE_API_IGNORED_KEYS or value is None:
+            continue
+        try:
+            value_json = json.dumps(value, separators=(",", ":"), allow_nan=False)
+        except (ValueError, RecursionError):
+            continue
+        if len(value_json) <= SIGNAL_VALUE_LIMIT:
+            signals.append({"provider": "anthropic", "name": name, "value_json": value_json,
+                            "observed_at": observed})
+    return windows, signals
 
 
 def parse_google(data: dict, observed: str) -> list[dict]:
@@ -276,10 +331,14 @@ class Collector:
         self.home = home
         self.data = home / ".local/share/andvari-quota"
         self.claude = self.data / "claude.json"
-        self.claude_api_at = 0.0
+        self.claude_api_at = float("-inf")
         self.claude_api_windows: list[dict] = []
+        self.claude_api_signals: list[dict] = []
         self.state_path = self.data / "state.json"
         self.codex_cache: dict = {}
+        self.codex_api_at = float("-inf")
+        self.codex_api_windows: list[dict] = []
+        self.codex_api_credit: dict | None = None
         self.url = os.environ.get("ANDVARI_QUOTA_URL") or DEFAULT_URL
         self.key_path = Path(os.environ.get("ANDVARI_QUOTA_KEY_FILE")
                              or home / ".config/andvari_quota_key").expanduser()
@@ -307,26 +366,34 @@ class Collector:
         _write_json(self.state_path, state)
         return windows, True
 
-    def _push(self, state: dict, windows: list[dict]) -> bool:
+    def _push(self, state: dict, windows: list[dict], credits: list[dict], signals: list[dict]) -> bool:
         sent = state.setdefault("sent", {})
-        pending, fingerprints = [], {}
-        for window in windows:
-            identity = [self.url, self.machine, self.person, window["provider"], window["pool"],
-                        window["window_min"]]
-            key = json.dumps(identity, separators=(",", ":"))
-            fingerprint = [window["observed_at"], window["used_pct"], window["resets_at"]]
-            previous = sent.get(key)
-            if previous and (previous == fingerprint or previous[0] > fingerprint[0]):
-                continue
-            pending.append(window)
-            fingerprints[key] = fingerprint
-        if not pending:
+        payload = {"machine": self.machine, "person": self.person, "windows": []}
+        fingerprints = {}
+        for section, rows, key_fields, value_fields in (
+            ("windows", windows, ("pool", "window_min"), ("used_pct", "resets_at")),
+            ("credits", credits, ("pool",), ("available", "applicable")),
+            ("signals", signals, ("name",), ("value_json",)),
+        ):
+            for row in rows:
+                identity = [self.url, self.machine, self.person, row["provider"]]
+                if section != "windows":
+                    identity.append(section)
+                identity.extend(row[field] for field in key_fields)
+                key = json.dumps(identity, separators=(",", ":"))
+                fingerprint = [row["observed_at"], *(row[field] for field in value_fields)]
+                previous = sent.get(key)
+                if previous and (previous == fingerprint or previous[0] > fingerprint[0]):
+                    continue
+                payload.setdefault(section, []).append(row)
+                fingerprints[key] = fingerprint
+        if not fingerprints:
             return True
         try:
             key = self.key_path.read_text().strip()
             if not key:
                 raise ValueError("Empty key.")
-            _post(self.url, key, {"machine": self.machine, "person": self.person, "windows": pending})
+            _post(self.url, key, payload)
         except (OSError, ValueError) as error:
             message = f"HTTP {error.code}." if isinstance(error, urllib.error.HTTPError) else (
                 "Check the quota URL and key file.")
@@ -344,22 +411,32 @@ class Collector:
             except BlockingIOError:
                 return True
             state = _object(_read_json(self.state_path))
-            windows = []
+            windows, credits, signals = [], [], []
             if "codex" in sources:
-                windows.extend(read_codex(self.home / ".codex/sessions", self.codex_cache))
+                if time.monotonic() - self.codex_api_at >= CODEX_API_COOLDOWN_S:
+                    self.codex_api_windows, self.codex_api_credit = read_codex_api(
+                        self.home / CODEX_AUTH, dt.datetime.now(dt.UTC))
+                    self.codex_api_at = time.monotonic()
+                windows.extend(self.codex_api_windows or read_codex(
+                    self.home / ".codex/sessions", self.codex_cache))
+                if self.codex_api_credit is not None:
+                    credits.append(self.codex_api_credit)
             if "claude" in sources:
                 if time.monotonic() - self.claude_api_at >= CLAUDE_API_COOLDOWN_S:
-                    api = read_claude_api(self.home / CLAUDE_CREDENTIALS,
-                                          dt.datetime.now(dt.UTC))
+                    api, discovered = read_claude_api(self.home / CLAUDE_CREDENTIALS,
+                                                     dt.datetime.now(dt.UTC))
                     self.claude_api_at = time.monotonic()
                     if api:
                         self.claude_api_windows = api
+                    if api or discovered:
+                        self.claude_api_signals = discovered
                 windows.extend(self.claude_api_windows or _array(_read_json(self.claude)))
+                signals.extend(self.claude_api_signals)
             ok = True
             if "google" in sources:
                 google, ok = self._google(state, force_google)
                 windows.extend(google)
-            return self._push(state, windows) and ok
+            return self._push(state, windows, credits, signals) and ok
 
 
 def main(argv=None) -> int:
