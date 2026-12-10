@@ -31,10 +31,13 @@ jobs:
     runs-on: ${{ fromJSON(((inputs.runner || vars.ANDVARI_CI_RUNNER || 'x1-255') == 'github' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && '"ubuntu-latest"' || '["self-hosted", "x1-255"]') }}
     steps:
       - uses: actions/checkout@v4
-      # On X1-255 uv uses the shared cache (UV_CACHE_DIR comes from the runner unit).
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: ${{ runner.environment == 'github-hosted' }}
+      # setup-uv points UV_CACHE_DIR at the runner home. On X1-255 use the shared cache.
+      - name: Shared uv cache on X1-255
+        if: runner.environment == 'self-hosted'
+        run: echo "UV_CACHE_DIR=$CI_CACHE/uv" >> "$GITHUB_ENV"
       - name: Tests
         run: uv run pytest -q
       - name: Shell syntax
@@ -57,6 +60,10 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: ${{ runner.environment == 'github-hosted' }}
+      # setup-uv points UV_CACHE_DIR at the runner home. On X1-255 use the shared cache.
+      - name: Shared uv cache on X1-255
+        if: runner.environment == 'self-hosted'
+        run: echo "UV_CACHE_DIR=$CI_CACHE/uv" >> "$GITHUB_ENV"
       - run: uv sync
         timeout-minutes: 5
       - uses: actions/setup-node@v4

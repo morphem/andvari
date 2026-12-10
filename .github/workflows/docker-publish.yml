@@ -30,6 +30,10 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: ${{ runner.environment == 'github-hosted' }}
+      # setup-uv points UV_CACHE_DIR at the runner home. On X1-255 use the shared cache.
+      - name: Shared uv cache on X1-255
+        if: runner.environment == 'self-hosted'
+        run: echo "UV_CACHE_DIR=$CI_CACHE/uv" >> "$GITHUB_ENV"
       - name: Test before publishing
         run: uv run pytest -q
       - uses: docker/setup-buildx-action@v3
