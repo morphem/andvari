@@ -225,6 +225,84 @@ def test_get_and_ingest_normalize_timestamps_and_sort_windows(client):
     assert client.post("/api/quota/ingest", headers=HEADERS, json=body(no_options)).status_code == 200
 
 
+def test_quota_events_accepts_old_collectors_and_matches_credits_to_manual_resets(client):
+    start = dt.datetime.now(dt.UTC) - dt.timedelta(hours=1)
+
+    def at(minutes):
+        return (start + dt.timedelta(minutes=minutes)).isoformat()
+
+    weekly = window(window_min=10080, used_pct=80, observed_at=at(0), resets_at=at(40))
+    short = window(used_pct=80, observed_at=at(0), resets_at=at(5))
+    other = weekly | {"pool": "other"}
+    # Older collectors send only windows.
+    initial = client.post("/api/quota/ingest", headers=HEADERS, json=body(weekly, short, other))
+    assert initial.json() == {"accepted": 3}
+    assert client.get("/api/quota/events").json() == {"resets": [], "credits": [], "signals": []}
+
+    credit = {"provider": "openai", "pool": "codex", "available": 3,
+              "applicable": 0, "observed_at": at(1), "source": "codex"}
+    assert client.post("/api/quota/ingest", headers=HEADERS, json=body(credits=[credit])).json() == {
+        "accepted": 0,
+    }
+    reset = {"observed_at": at(8), "used_pct": 0}
+    remaining = credit | {"available": 2, "applicable": 1, "observed_at": at(8)}
+    response = client.post("/api/quota/ingest", headers=HEADERS, json=body(
+        weekly | reset, short | reset, other | reset, credits=[remaining],
+    ))
+    assert response.json() == {"accepted": 3}
+    assert client.post("/api/quota/ingest", headers=HEADERS, json=body(credits=[credit])).status_code == 200
+    data = client.get("/api/quota/events").json()
+    assert [(r["pool"], r["window_min"], r["kind"], r["credit_used"]) for r in data["resets"]] == [
+        ("other", 10080, "manual", 0), ("codex", 300, "natural", 0), ("codex", 10080, "manual", 1),
+    ]
+    assert data["credits"] == [{"machine": "lab-host", "person": "owner",
+                                **remaining, "observed_at": collector._timestamp(at(8))}]
+    assert set(client.get("/api/quota").json()) == {"windows", "now"}
+
+
+def test_quota_events_limits_reset_age_and_credit_match(client):
+    now = dt.datetime.now(dt.UTC)
+    old = now - dt.timedelta(days=61)
+    recent = now - dt.timedelta(minutes=20)
+    credit = {"provider": "openai", "pool": "codex", "available": 2,
+              "applicable": 0, "observed_at": old.isoformat(), "source": "codex"}
+    initial = window(used_pct=80, observed_at=old.isoformat(), resets_at=now.isoformat())
+    batches = [
+        body(initial, credits=[credit]),
+        body(initial | {"used_pct": 0, "observed_at": (old + dt.timedelta(hours=1)).isoformat()}),
+        body(initial | {"used_pct": 80, "observed_at": (recent - dt.timedelta(minutes=1)).isoformat()}),
+        body(initial | {"used_pct": 0, "observed_at": recent.isoformat()}),
+        body(credits=[credit | {"available": 1, "observed_at": now.isoformat()}]),
+    ]
+    for batch in batches:
+        assert client.post("/api/quota/ingest", headers=HEADERS, json=batch).status_code == 200
+    events = client.get("/api/quota/events").json()
+    assert [(row["detected_at"], row["credit_used"]) for row in events["resets"]] == [
+        (collector._timestamp(recent.isoformat()), 0),
+    ]
+
+
+def test_quota_events_preserves_first_and_last_signal_observations(client):
+    signal = {"provider": "anthropic", "name": "possible_reset", "value_json": "{}",
+              "observed_at": "2026-11-25T20:01:00Z"}
+    responses = [
+        signal, signal | {"value_json": "true", "observed_at": "2026-12-01T10:00:00+00:00"},
+        signal | {"value_json": "0", "observed_at": "2026-11-25T20:00:00Z"},
+    ]
+    for observation in responses:
+        assert client.post("/api/quota/ingest", headers=HEADERS,
+                           json=body(signals=[observation])).json() == {"accepted": 0}
+    assert client.get("/api/quota/events").json()["signals"] == [{
+        "machine": "lab-host", "person": "owner", "provider": "anthropic",
+        "name": "possible_reset", "value_json": "true",
+        "first_seen": OBSERVED, "last_seen": "2026-12-01T10:00:00.000000Z",
+    }]
+    for invalid in ("{", "NaN", json.dumps("x" * 2000)):
+        assert client.post("/api/quota/ingest", headers=HEADERS, json=body(
+            signals=[signal | {"value_json": invalid}],
+        )).status_code == 422
+
+
 def codex_event(observed=OBSERVED, used=9.0):
     return {"timestamp": observed, "payload": {"rate_limits": {
         "limit_id": "codex", "plan_type": "plus",

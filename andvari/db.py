@@ -3,12 +3,14 @@
 import datetime as dt
 import os
 import sqlite3
+from collections.abc import Iterable
 from decimal import Decimal
 from pathlib import Path
 
 DEFAULT_DB = Path.home() / ".local/share/andvari/andvari.sqlite"
 QUOTA_RESET_DROP_PCT = 10
 QUOTA_RESET_JITTER_S = 60
+QUOTA_CREDIT_MATCH = dt.timedelta(minutes=5)
 
 SCHEMA = """
 -- One row per local day (Europe/Warsaw), machine, person, source and model.
@@ -105,6 +107,29 @@ CREATE TABLE IF NOT EXISTS quota_reset (
     credit_used INTEGER NOT NULL DEFAULT 0 CHECK (credit_used IN (0, 1))
 );
 CREATE INDEX IF NOT EXISTS quota_reset_detected_at ON quota_reset (detected_at);
+
+CREATE TABLE IF NOT EXISTS quota_credit (
+    machine     TEXT    NOT NULL,
+    person      TEXT    NOT NULL,
+    provider    TEXT    NOT NULL,
+    pool        TEXT    NOT NULL,
+    available   INTEGER NOT NULL,
+    applicable  INTEGER NOT NULL,
+    observed_at TEXT    NOT NULL,
+    source      TEXT    NOT NULL,
+    PRIMARY KEY (machine, person, provider, pool)
+);
+
+CREATE TABLE IF NOT EXISTS quota_signal (
+    machine    TEXT NOT NULL,
+    person     TEXT NOT NULL,
+    provider   TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    value_json TEXT NOT NULL,
+    first_seen TEXT NOT NULL,
+    last_seen  TEXT NOT NULL,
+    PRIMARY KEY (machine, person, provider, name)
+);
 
 -- Credit pools (for example Google Cloud Free Trial): amounts in integer micro-dollars.
 -- adjustment_usd_micros shifts spent credit for spend outside usage_daily (positive = more spent).
@@ -237,12 +262,42 @@ def _append_quota_observation(conn: sqlite3.Connection, row: dict) -> None:
             """, {**row, "before_pct": previous["used_pct"], "kind": kind})
 
 
-def upsert_quota(conn: sqlite3.Connection, machine: str, person: str, windows: list[dict]) -> int:
+def _upsert_quota_credit(conn: sqlite3.Connection, row: dict) -> None:
+    previous = conn.execute("""
+        SELECT available, observed_at FROM quota_credit
+        WHERE machine = :machine AND person = :person AND provider = :provider AND pool = :pool
+    """, row).fetchone()
+    if previous and row["observed_at"] < previous["observed_at"]:
+        return
+    conn.execute("""
+        INSERT INTO quota_credit (machine, person, provider, pool, available, applicable, observed_at, source)
+        VALUES (:machine, :person, :provider, :pool, :available, :applicable, :observed_at, :source)
+        ON CONFLICT (machine, person, provider, pool) DO UPDATE SET
+            available = excluded.available, applicable = excluded.applicable,
+            observed_at = excluded.observed_at, source = excluded.source
+    """, row)
+    if previous and previous["available"] > row["available"]:
+        observed = dt.datetime.fromisoformat(row["observed_at"])
+        elapsed = observed - dt.datetime.fromisoformat(previous["observed_at"])
+        cutoff = observed - min(QUOTA_CREDIT_MATCH, elapsed)
+        cutoff = cutoff.isoformat(timespec="microseconds").replace("+00:00", "Z")
+        conn.execute("""
+            UPDATE quota_reset SET credit_used = 1
+            WHERE machine = :machine AND person = :person AND provider = :provider AND pool = :pool
+              AND kind = 'manual' AND detected_at BETWEEN :cutoff AND :observed_at
+        """, {**row, "cutoff": cutoff})
+
+
+def upsert_quota(conn: sqlite3.Connection, machine: str, person: str, windows: list[dict],
+                 credits: Iterable[dict] = (), signals: Iterable[dict] = ()) -> int:
     """Store observations with UTC timestamps in fixed-width ISO format."""
     accepted = 0
+    identity = {"machine": machine, "person": person}
     with conn:
+        if not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")
         for window in windows:
-            row = {**window, "machine": machine, "person": person}
+            row = {**window, **identity}
             cursor = conn.execute("""
             INSERT INTO quota_window
                 (machine, person, provider, pool, window_min, used_pct,
@@ -258,4 +313,15 @@ def upsert_quota(conn: sqlite3.Connection, machine: str, person: str, windows: l
             if cursor.rowcount:
                 accepted += 1
                 _append_quota_observation(conn, row)
+        for credit in credits:
+            _upsert_quota_credit(conn, {**credit, **identity})
+        conn.executemany("""
+            INSERT INTO quota_signal (machine, person, provider, name, value_json, first_seen, last_seen)
+            VALUES (:machine, :person, :provider, :name, :value_json, :observed_at, :observed_at)
+            ON CONFLICT (machine, person, provider, name) DO UPDATE SET
+                first_seen = min(quota_signal.first_seen, excluded.first_seen),
+                last_seen = max(quota_signal.last_seen, excluded.last_seen),
+                value_json = CASE WHEN excluded.last_seen >= quota_signal.last_seen
+                                  THEN excluded.value_json ELSE quota_signal.value_json END
+        """, ({**signal, **identity} for signal in signals))
     return accepted

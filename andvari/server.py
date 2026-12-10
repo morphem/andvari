@@ -6,6 +6,7 @@ Run: uvicorn andvari.server:app --port 4195
 import asyncio
 import datetime as dt
 import hmac
+import json
 import logging
 import os
 import re
@@ -13,11 +14,12 @@ import threading
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Annotated
 from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import AfterValidator, BaseModel, Field, ValidationError, field_validator
 
 from . import db, ingest, insights, queries, report
 
@@ -174,6 +176,25 @@ def get_quota():
         conn.close()
 
 
+@app.get("/api/quota/events")
+def get_quota_events():
+    """Return recent quota resets, current reset credits and recorded signals."""
+    now = dt.datetime.now(dt.UTC)
+    conn = db.connect()
+    try:
+        conn.execute("BEGIN")
+        resets = conn.execute("""
+            SELECT * FROM quota_reset WHERE detected_at BETWEEN ? AND ?
+            ORDER BY detected_at DESC, rowid DESC
+        """, (_utc_text(now - dt.timedelta(days=60)), _utc_text(now)))
+        credits = conn.execute("SELECT * FROM quota_credit ORDER BY provider, pool, machine, person")
+        signals = conn.execute("SELECT * FROM quota_signal ORDER BY provider, name, machine, person")
+        return {"resets": [dict(row) for row in resets], "credits": [dict(row) for row in credits],
+                "signals": [dict(row) for row in signals]}
+    finally:
+        conn.close()
+
+
 @app.get("/api/credits")
 def get_credits():
     """Return credit pools with cumulative spend and remaining balance."""
@@ -258,33 +279,60 @@ def ingest_rows(body: IngestBody, authorization: str | None = Header(None)):
 
 # --- quota ingest (separate key) ---------------------------------------------
 
+def _quota_utc_timestamp(value: str) -> str:
+    if UTC_TIMESTAMP_RE.fullmatch(value):
+        try:
+            return _utc_text(dt.datetime.fromisoformat(value))
+        except ValueError:
+            pass
+    raise ValueError("Use an ISO-8601 date and time in UTC.")
+
+
+QuotaTimestamp = Annotated[str, AfterValidator(_quota_utc_timestamp)]
+
+
 class QuotaWindow(BaseModel):
     provider: str = Field(pattern=NAME_RE.pattern)
     pool: str = Field(pattern=NAME_RE.pattern)
     window_min: int = Field(gt=0, le=2**63 - 1, strict=True)
     used_pct: float = Field(ge=0, le=100, strict=True, allow_inf_nan=False)
-    resets_at: str | None = None
-    observed_at: str
+    resets_at: QuotaTimestamp | None = None
+    observed_at: QuotaTimestamp
     source: str = Field(pattern=NAME_RE.pattern)
     plan_label: str | None = Field(None, min_length=1, max_length=128)
 
-    @field_validator("resets_at", "observed_at")
+
+class QuotaCredit(BaseModel):
+    provider: str = Field(pattern=NAME_RE.pattern)
+    pool: str = Field(pattern=NAME_RE.pattern)
+    available: int = Field(ge=0, le=2**63 - 1, strict=True)
+    applicable: int = Field(ge=0, le=2**63 - 1, strict=True)
+    observed_at: QuotaTimestamp
+    source: str = Field(pattern=NAME_RE.pattern)
+
+
+class QuotaSignal(BaseModel):
+    provider: str = Field(pattern=NAME_RE.pattern)
+    name: str = Field(min_length=1)
+    value_json: str = Field(max_length=2000)
+    observed_at: QuotaTimestamp
+
+    @field_validator("value_json")
     @classmethod
-    def utc_timestamp(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        if UTC_TIMESTAMP_RE.fullmatch(value):
-            try:
-                return _utc_text(dt.datetime.fromisoformat(value))
-            except ValueError:
-                pass
-        raise ValueError("Use an ISO-8601 date and time in UTC.")
+    def valid_json(cls, value: str) -> str:
+        try:
+            json.dumps(json.loads(value), allow_nan=False)
+        except (ValueError, RecursionError):
+            raise ValueError("Use valid JSON for the signal value.") from None
+        return value
 
 
 class QuotaBody(BaseModel):
     machine: str = Field(pattern=NAME_RE.pattern)
     person: str = Field(pattern=NAME_RE.pattern)
     windows: list[QuotaWindow] = Field(max_length=10000)
+    credits: list[QuotaCredit] = Field(default_factory=list, max_length=10000)
+    signals: list[QuotaSignal] = Field(default_factory=list, max_length=10000)
 
 
 def _require_quota_key(x_quota_key: str | None = Header(None), x_api_key: str | None = Header(None)):
@@ -315,7 +363,9 @@ def ingest_quota(body: QuotaBody = Depends(_quota_body)):
     try:
         with WRITE_LOCK:
             accepted = db.upsert_quota(conn, body.machine, body.person,
-                                       [window.model_dump() for window in body.windows])
+                                       [window.model_dump() for window in body.windows],
+                                       (credit.model_dump() for credit in body.credits),
+                                       (signal.model_dump() for signal in body.signals))
         return {"accepted": accepted}
     finally:
         conn.close()
