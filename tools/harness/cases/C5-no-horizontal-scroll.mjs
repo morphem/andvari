@@ -4,9 +4,11 @@ export default {
   tags: ['layout', 'smoke'],
   run: async h => {
     await h.open();
+    await h.waitFor(() => document.querySelector('.quota-rank') && !document.getElementById('quota-events').hidden,
+      null, 'the Now panel is ready');
     const check = async where => h.check(await h.eval(() => window.__h.hscroll()) <= 0, `no horizontal scroll: ${where}`,
       await h.eval(() => window.__h.hscroll()));
-    await check('intro open');
+    await check('Now panel and intro');
     await h.click('#skip');
     await check('charts');
     for (const p of ['30', 'all']) {

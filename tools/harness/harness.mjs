@@ -116,9 +116,19 @@ async function runCase(browser, server, { c, device, key }, runDir) {
   const page = await context.newPage();
   if (SLOW > 1) await (await context.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: SLOW }).catch(() => {});
   const errors = [], httpErrors = [];
+  const expectedHttpError = (url, status) => c.expectedHttpError
+    && url === server.base + c.expectedHttpError.path && status === c.expectedHttpError.status;
   page.on('pageerror', e => errors.push('pageerror: ' + String(e).slice(0, 200)));
-  page.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text().slice(0, 200)); });
-  page.on('response', r => { if (r.status() >= 400 && r.url().startsWith(server.base)) httpErrors.push(`${r.status()} ${r.url()}`); });
+  page.on('console', m => {
+    if (m.type() !== 'error') return;
+    const status = /^Failed to load resource: the server responded with a status of (\d+)/.exec(m.text());
+    if (!status || !expectedHttpError(m.location().url, Number(status[1]))) errors.push('console: ' + m.text().slice(0, 200));
+  });
+  page.on('response', r => {
+    if (r.status() >= 400 && r.url().startsWith(server.base) && !expectedHttpError(r.url(), r.status())) {
+      httpErrors.push(`${r.status()} ${r.url()}`);
+    }
+  });
   const fx = server.health.datasets[dataset];
   const t0 = Date.now();
   try {

@@ -73,12 +73,18 @@
   .card-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 8px; }
   #quota { margin-bottom: 12px; }
   #quota h2 { margin-bottom: 8px; }
-  .quota-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 10px; }
+  .quota-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px; }
   .quota-card { display: flex; flex-direction: column; gap: 8px; }
   .quota-card h3 { margin: 0; font-size: .95rem; }
   .quota-heading, .quota-label { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 8px; }
   .quota-label { font-size: .85rem; }
-  .quota-pool { overflow-wrap: anywhere; }
+  .quota-heading, .quota-pool, .quota-reason { overflow-wrap: anywhere; }
+  .quota-rank, .quota-credits { color: var(--accent-ink); font-weight: 650; }
+  .quota-credits { font-size: .78rem; border: 1px solid var(--line); border-radius: 999px; padding: 1px 7px; }
+  .quota-reason { margin: 0; font-size: .85rem; }
+  .quota-track { position: relative; }
+  .quota-pace { position: absolute; inset-block: -2px; left: clamp(0px, var(--pace) - 1px, 100% - 2px);
+                width: 2px; background: var(--fg); box-shadow: 0 0 0 1px var(--card); }
   .quota-meter { appearance: none; display: block; inline-size: 100%; block-size: 8px; margin: 3px 0 1px;
                  background: var(--bar); border-radius: 4px; }
   .quota-meter::-webkit-meter-bar { block-size: 100%; border: 0; border-radius: 4px; background: var(--bar); }
@@ -86,6 +92,9 @@
   .quota-meter::-moz-meter-bar { background: var(--accent-ink); border-radius: 4px; }
   .quota-meter[aria-hidden="true"] { opacity: .45; }
   .quota-age { margin: auto 0 0; padding-top: 6px; border-top: 1px solid var(--line); }
+  #quota-events { margin-top: 8px; }
+  #quota-events h3 { margin: 0; font-size: .85rem; }
+  #quota-events ul { margin: 4px 0 0; padding-inline-start: 18px; }
   #credits { margin-bottom: 12px; }
   #credits h2 { margin-bottom: 8px; }
   .credit-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 10px; }
@@ -189,6 +198,15 @@
     </div>
   </header>
 
+  <section id="quota" hidden aria-labelledby="quota-title">
+    <h2 id="quota-title">Teraz</h2>
+    <div class="quota-cards" id="quota-cards"></div>
+    <div id="quota-events" class="card" hidden>
+      <h3>Resety z ostatnich 7 dni</h3>
+      <ul class="muted"></ul>
+    </div>
+  </section>
+
   <!-- Floating, so showing it never moves the page (in the header row it added a line on a phone,
        pushed the cards back on screen and hid itself again: harness case I6 under --slow). -->
   <button class="btn primary" id="replay" hidden title="Wróć do pierwszej ciekawostki">▶ Przegląd</button>
@@ -205,11 +223,6 @@
       <button class="btn primary" id="next">Dalej →</button>
     </div>
     <p class="visually-hidden" role="status" aria-live="polite" id="story-status"></p>
-  </section>
-
-  <section id="quota" hidden>
-    <h2>Limity okien</h2>
-    <div class="quota-cards" id="quota-cards"></div>
   </section>
 
   <section id="credits" hidden>
@@ -629,11 +642,28 @@ function renderTable(rows, tot) {
 
 function renderAll() { renderCalendar(); render(); }
 
-// --- quota snapshot ---------------------------------------------------------------
+// --- current quota ----------------------------------------------------------------
 const quota = document.getElementById("quota");
-const providerNames = new Map([["anthropic", "Anthropic"], ["openai", "OpenAI"], ["google", "Google"]]);
-const poolNames = new Map([["gemini", "Gemini"], ["3p", "Claude i GPT"]]);
+const quotaCards = document.getElementById("quota-cards");
+const quotaEvents = document.getElementById("quota-events");
+const providerNames = new Map([["anthropic", "Anthropic"], ["openai", "OpenAI"],
+  ["google", "Google"], ["opencode-go", "OpenCode Go"]]);
+const poolNames = new Map([["claude", "Claude"], ["codex", "Codex"], ["go", "OpenCode Go"],
+  ["gemini", "Gemini"], ["3p", "Google: modele partnerów"]]);
+const windowLabels = new Map([[300, "5 h"], [10080, "7 dni"], [43200, "miesiąc"]]);
 const quotaPct = new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 2 });
+const warsaw = { timeZone: "Europe/Warsaw" };
+const quotaTime = new Intl.DateTimeFormat("pl-PL", { ...warsaw, hour: "2-digit", minute: "2-digit" });
+const quotaDate = new Intl.DateTimeFormat("pl-PL", { ...warsaw, day: "2-digit", month: "2-digit" });
+const quotaStamp = (stamp) => `${quotaDate.format(stamp)} ${quotaTime.format(stamp)}`;
+// The hour alone when the moment is today in Warsaw; otherwise the date too.
+const quotaUntil = (text) => {
+  const stamp = Date.parse(text);
+  return quotaDate.format(stamp) === quotaDate.format(Date.now()) ? quotaTime.format(stamp) : quotaStamp(stamp);
+};
+const poolName = (pool, provider) => poolNames.get(pool) || pool || providerNames.get(provider) || provider;
+const windowLabel = (minutes) => windowLabels.get(minutes) || `${minutes} min`;
+const resetCount = (n) => `${n} ${n === 1 ? "reset" : n % 10 >= 2 && n % 10 <= 4 && !(n % 100 >= 12 && n % 100 <= 14) ? "resety" : "resetów"}`;
 let quotaClock = 0, quotaSeq = 0;
 
 function quotaDuration(minutes) {
@@ -643,6 +673,28 @@ function quotaDuration(minutes) {
   return `${mins} min`;
 }
 
+function blockedReason({ blocked_until }) {
+  return blocked_until ? `zablokowane do ${quotaUntil(blocked_until)}`
+    : "zablokowane · brak daty resetu";
+}
+
+const quotaReasons = {
+  plenty_left: () => "dużo zapasu",
+  expires_soon: ({ weekly_hours_to_reset }) =>
+    `tydzień przepada za ${quotaDuration(Math.ceil(weekly_hours_to_reset * 60))} — użyj teraz`,
+  credits_available: ({ credits_available }) => `${resetCount(credits_available)} w zapasie`,
+  blocked_5h: blockedReason,
+  blocked_weekly: blockedReason,
+  blocked_monthly: blockedReason,
+  peak_multiplier: ({ peak_models }) => peak_models.map(({ name, model, factor, until }) =>
+    `${name || model} ×${quotaPct.format(factor)}${until ? ` do ${quotaUntil(until)}` : ""}`).join(" · "),
+  stale: (_, pool) => {
+    const age = Math.max(pool.reset_credits?.age_hours ?? 0, ...pool.windows.map(w => w.age_hours));
+    return `dane sprzed ${quotaDuration(Math.floor(age * 60))}`;
+  },
+  weekly_unknown: () => "brak danych o resecie tygodnia",
+};
+
 function updateQuotaTimes() {
   if (quota.hidden || document.hidden) return;
   const now = quotaClock + performance.now();
@@ -650,10 +702,15 @@ function updateQuotaTimes() {
     const reset = Date.parse(row.dataset.reset);
     const stale = reset <= now;
     const status = stale ? "po resecie · brak nowego odczytu"
-      : reset > now ? `reset za ${quotaDuration(Math.ceil((reset - now) / 60000))}` : "brak daty resetu";
+      : reset > now ? `reset za ${quotaDuration(Math.ceil((reset - now) / 60000))} · ${quotaStamp(reset)}` : "brak daty resetu";
     row.querySelector(".quota-remaining").hidden = stale;
     const meter = row.querySelector("meter");
     if (stale) meter.setAttribute("aria-hidden", "true"); else meter.removeAttribute("aria-hidden");
+    const pace = row.querySelector(".quota-pace");
+    if (pace) {
+      pace.hidden = stale;
+      row.querySelector(".quota-pace-label").hidden = stale;
+    }
     const text = row.querySelector(".quota-reset");
     if (text.textContent !== status) text.textContent = status;
   }
@@ -664,35 +721,82 @@ function updateQuotaTimes() {
   }
 }
 
-function renderQuota({ windows, now }) {
+function showQuota() {
+  quota.hidden = !quotaCards.childElementCount && quotaEvents.hidden;
+}
+
+function renderQuotaCards(cards, now) {
   quotaClock = Date.parse(now) - performance.now();
+  quotaCards.innerHTML = cards.map(({ name, windows, rank, reason, elapsed, available, plan, windowPools }) => {
+    const latest = windows.reduce((a, b) => a.observed_at >= b.observed_at ? a : b);
+    const items = windows.map(w => {
+      const label = windowLabel(w.window_min);
+      const pool = windowPools ? poolName(w.pool, w.provider) : "";
+      const pace = w.window_min === 10080 && Number.isFinite(elapsed);
+      return `<div class="quota-window" data-reset="${esc(w.resets_at || "")}">
+        <div class="quota-label"><span><b>${label}</b>${pool ? ` <span class="muted quota-pool">· ${esc(pool)}</span>` : ""}</span>
+          <span class="quota-remaining">zostało ${quotaPct.format(100 - w.used_pct)}%</span></div>
+        <div class="quota-track">
+          <meter class="quota-meter" max="100" value="${w.used_pct}"
+                 aria-label="${esc(`${name}: ${label}${pool ? ` · ${pool}` : ""} — wykorzystano`)}"></meter>
+          ${pace ? `<span class="quota-pace" style="--pace:${elapsed}%" aria-hidden="true"></span>` : ""}
+        </div>
+        <div class="muted quota-reset"></div>
+        ${pace ? `<div class="muted quota-pace-label">minęło ${Math.round(elapsed)}% tygodnia</div>` : ""}</div>`;
+    }).join("");
+    return `<article class="card quota-card">
+      <div class="quota-heading"><h3>${rank ? `<span class="quota-rank">${rank}.</span> ` : ""}${esc(name)}</h3>
+        ${available > 0 ? `<span class="quota-credits">${resetCount(available)}</span>` : ""}
+        ${plan ? `<span class="muted">${esc(plan)}</span>` : ""}</div>
+      ${reason ? `<p class="quota-reason">${esc(reason)}</p>` : ""}
+      ${items}<time class="muted quota-age" datetime="${esc(latest.observed_at)}"></time></article>`;
+  }).join("");
+  showQuota();
+  updateQuotaTimes();
+}
+
+function renderNow({ pools, ranking, generated_at }) {
+  const key = ({ provider, pool }) => `${provider}:${pool}`;
+  const byPool = new Map(pools.map(p => [key(p), p]));
+  const cards = ranking.map((entry, i) => {
+    const pool = byPool.get(key(entry));
+    return {
+      name: poolName(pool.pool, pool.provider), windows: pool.windows, rank: i + 1,
+      reason: quotaReasons[entry.reason_code]?.(entry.params, pool),
+      elapsed: pool.elapsed_pct, available: pool.reset_credits?.available,
+    };
+  });
+  renderQuotaCards(cards, generated_at);
+}
+
+function renderQuota({ windows, now }) {
   const providers = new Map();
   for (const w of windows) {
     if (!providers.has(w.provider)) providers.set(w.provider, new Map());
     const rows = providers.get(w.provider), key = `${w.pool}:${w.window_min}`;
     if (!rows.has(key) || w.observed_at > rows.get(key).observed_at) rows.set(key, w);
   }
-  document.getElementById("quota-cards").innerHTML = [...providers].map(([provider, rows]) => {
+  const cards = [...providers].map(([provider, rows]) => {
     const windows = [...rows.values()];
-    const pools = new Set(windows.map(w => w.pool));
     const latest = windows.reduce((a, b) => a.observed_at >= b.observed_at ? a : b);
-    const name = providerNames.get(provider) || provider;
-    const items = windows.map(w => {
-      const label = w.window_min === 300 ? "5 h" : w.window_min === 10080 ? "7 dni" : `${w.window_min} min`;
-      const pool = pools.size > 1 ? poolNames.get(w.pool) || w.pool : "";
-      return `<div class="quota-window" data-reset="${esc(w.resets_at || "")}">
-        <div class="quota-label"><span><b>${label}</b>${pool ? ` <span class="muted quota-pool">· ${esc(pool)}</span>` : ""}</span>
-          <span class="quota-remaining">zostało ${quotaPct.format(100 - w.used_pct)}%</span></div>
-        <meter class="quota-meter" max="100" value="${w.used_pct}"
-               aria-label="${esc(`${name}: ${label}${pool ? ` · ${pool}` : ""} — wykorzystano`)}"></meter>
-        <div class="muted quota-reset"></div></div>`;
-    }).join("");
-    return `<article class="card quota-card">
-      <div class="quota-heading"><h3>${esc(name)}</h3><span class="muted">${esc(latest.plan_label || "")}</span></div>
-      ${items}<time class="muted quota-age" datetime="${esc(latest.observed_at)}"></time></article>`;
+    return {
+      name: providerNames.get(provider) || provider, windows, plan: latest.plan_label,
+      windowPools: new Set(windows.map(w => w.pool)).size > 1,
+    };
+  });
+  renderQuotaCards(cards, now);
+}
+
+function renderQuotaEvents({ resets }) {
+  const cutoff = Date.now() - 7 * 86400000;
+  const recent = resets.filter(r => Date.parse(r.detected_at) >= cutoff);
+  quotaEvents.querySelector("ul").innerHTML = recent.map(r => {
+    const label = r.window_min === 10080 ? "tydzień" : windowLabel(r.window_min);
+    const kind = r.kind === "manual" ? "reset ręczny" : "reset automatyczny";
+    return `<li>${esc(poolName(r.pool, r.provider))} · ${label} · ${kind} · <time datetime="${esc(r.detected_at)}">${quotaStamp(Date.parse(r.detected_at))}</time></li>`;
   }).join("");
-  quota.hidden = !providers.size;
-  updateQuotaTimes();
+  quotaEvents.hidden = !recent.length;
+  showQuota();
 }
 
 // --- credit pools -----------------------------------------------------------------
@@ -766,12 +870,26 @@ async function refresh() {
   state.data = data; render();
 }
 async function refreshAll() { state.all = await getJson("api/usage?days=all"); renderCalendar(); }
-async function refreshQuota() {
-  const mine = ++quotaSeq;
+async function refreshQuotaCards(mine) {
+  try {
+    const data = await getJson("api/now");
+    if (mine === quotaSeq) renderNow(data);
+    return;
+  } catch (e) {}
+  if (mine !== quotaSeq) return;
   try {
     const data = await getJson("api/quota");
     if (mine === quotaSeq) renderQuota(data);
-  } catch (e) {} // A quota read error must not block the charts or erase the last snapshot.
+  } catch (e) {} // Keep the last snapshot when both reads fail.
+}
+async function refreshQuota() {
+  const mine = ++quotaSeq;
+  const cards = refreshQuotaCards(mine);
+  try {
+    const data = await getJson("api/quota/events");
+    if (mine === quotaSeq) renderQuotaEvents(data);
+  } catch (e) {} // Keep the last reset list when the events read fails.
+  await cards;
 }
 async function refreshCredits() {
   const mine = ++creditSeq;
@@ -816,10 +934,12 @@ document.getElementById("theme").addEventListener("click", () => {
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) {
     updateQuotaTimes();
-    Promise.all([refresh(), refreshAll(), refreshQuota(), refreshCredits()]).then(loadStatus).catch(showError);
+    refreshQuota();
+    Promise.all([refresh(), refreshAll(), refreshCredits()]).then(loadStatus).catch(showError);
   }
 });
 setInterval(updateQuotaTimes, 15000);
+setInterval(() => { if (!document.hidden) refreshQuota(); }, 5 * 60000);
 
 // --- intro story: one insight per slide ---------------------------------------------
 const intro = document.getElementById("intro"), track = document.getElementById("track");
@@ -926,8 +1046,7 @@ document.addEventListener("keydown", (e) => {
   else if (e.key === "Escape") toStats();
 });
 
-// The overview opens on every load (owner, 2026-11-22): cards at the top, card 1, the stats
-// below. "Pomiń" and the last card only scroll to the stats; nothing is remembered.
+// The overview opens on every load at card 1. "Pomiń" and the last card scroll to the stats.
 function openIntro() {
   if (!story.items.length) return;
   intro.hidden = false;
@@ -939,15 +1058,15 @@ function openIntro() {
 function toStats() {
   document.getElementById("card-calendar").scrollIntoView({ behavior: scrollMode(), block: "start" });
 }
-// "▶ Przegląd" = back to card 1. Shown only while the cards are scrolled off screen.
+// "▶ Przegląd" returns to card 1 when the story is outside the viewport.
 const replayBtn = document.getElementById("replay");
-new IntersectionObserver((es) => {
-  replayBtn.hidden = !story.items.length || es[es.length - 1].isIntersecting;
-}).observe(intro);
+const storyVisibility = new IntersectionObserver((es) => {
+  replayBtn.hidden = es[es.length - 1].isIntersecting;
+});
 replayBtn.addEventListener("click", () => {
   openIntro(); intro.scrollIntoView({ behavior: scrollMode(), block: "start" }); track.focus({ preventScroll: true });
 });
-// A reload starts at the top, on the cards, not where the last visit stopped.
+// A reload starts at the top of the page.
 if ("scrollRestoration" in history) history.scrollRestoration = "manual";
 
 // "Show me": apply the insight's focus to the charts, then point at one chart.
@@ -1001,12 +1120,14 @@ async function loadInsights() {
     if (!data.insights.length) return;
     buildStory(data.insights);
     openIntro();
+    storyVisibility.observe(intro);
   } catch (e) {}
 }
 
 if (!window.echarts) showError(new Error("Nie udało się wczytać ECharts (cdn.jsdelivr.net)."));
 loadInsights();
-Promise.all([refresh(), refreshAll(), refreshQuota(), refreshCredits()]).then(loadStatus).catch(showError);
+refreshQuota();
+Promise.all([refresh(), refreshAll(), refreshCredits()]).then(loadStatus).catch(showError);
 </script>
 </body>
 </html>

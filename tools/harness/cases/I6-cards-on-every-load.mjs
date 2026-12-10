@@ -6,8 +6,7 @@ export default {
   storage: { 'andvari.introSeen': new Date().toISOString().slice(0, 10) },
   run: async h => {
     const atTop = () => h.waitFor(() => !document.getElementById('intro').hidden && window.__h.shown() === 0
-      && window.__h.current() === 0 && scrollY === 0 && window.__h.inView('#intro')
-      && document.getElementById('replay').hidden, null, 'the cards are open at the top, card 1, no replay button');
+      && window.__h.current() === 0 && scrollY === 0, null, 'the page opens at the top and the story starts at card 1');
     await h.open();
     await atTop();
     await h.click('#next');

@@ -66,6 +66,7 @@ The server (`server/app_server.py`) adds two routes under `/__harness/` (the app
 
 A case **fails** when an assertion fails, the page throws or logs a console error, a request to
 the app answers ≥ 400, or the page reaches outside the box.
+For a fallback test, `expectedHttpError` permits one specified path and status.
 
 ## Writing a case
 

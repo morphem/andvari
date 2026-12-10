@@ -11,7 +11,7 @@ them: the real page in Chromium against the real FastAPI app on a synthetic ledg
   unless its row says otherwise (I3 runs on the phone only).
 - **Every case also fails when:** the page throws or logs a console error, a request to the app
   answers ≥ 400, or the page reaches for anything outside the box (only the app and ECharts 6.1.0
-  are served; ECharts from a local copy).
+  are served; ECharts from a local copy). C11 and C13 expect HTTP 503 from `/api/now`.
 - **Wait for conditions, not for time.** Every case passes under `--slow 4 --latency 1500`
   (CPU 4× slower, every `/api/` answer 1.5 s late). A case that needs a fixed pause is wrong.
 - **Extend:** describe the path here first, then add `tools/harness/cases/<id>-<slug>.mjs`.
@@ -24,7 +24,8 @@ Stories: a record day 3 days ago (claude-opus-5-5 ×7), a new model 4 days ago (
 a model quiet for 20 days (`gemini-3-pro`, the filter insight), unpriced rows
 (`gpt-6.2-astra`), days off, and the seeded plans. Gemini 4 Neon has Antigravity subscription
 usage and OpenCode Vertex credit usage. The synthetic Google AI Pro discount is active today.
-Quota fixtures include live windows, an expired Codex window, and two Google pools.
+Quota fixtures include an expired Codex window, reset credits, and two Google pools.
+They include a blocked pool, stale observations, a peak multiplier, and old and recent resets.
 A synthetic Google Cloud Free Trial credit pool is anchored relative to today.
 The `empty` dataset has the seeded plans and credit pool only.
 
@@ -32,12 +33,12 @@ The `empty` dataset has the seeded plans and credit pool only.
 
 | ID | Path | Expected |
 |----|------|----------|
-| **I1** | Open the page | The overview cards are open at the top of the page (scroll 0) with one slide per `/api/insights` item, in the API's order (score, highest first); one marker per slide; counter `1 / n`, kicker `Ciekawostka 1 z n`; the stats (the heatmap first) start below the cards; no replay button while the cards are on screen. |
+| **I1** | Open the page | The page starts at scroll 0 with the overview below the Now panel. The overview has one slide per `/api/insights` item in API order. Check one marker per slide, counter `1 / n`, and kicker `Ciekawostka 1 z n`. The heatmap follows the overview. The replay button is hidden while the overview is on screen. |
 | **I2** | `Dalej →` / `←` through every card; the last card; replay; arrow keys (desktop) | Each press moves one card; the marker, the counter and the back button follow. The last card says `Do wykresów ↓` and scrolls to the stats (the cards stay); `▶ Przegląd` then goes back **to card 1**. On desktop ArrowRight / ArrowLeft move (also in quick succession) and Escape scrolls to the stats. |
-| **I3** | Swipe the track with a finger (phone only) | A left swipe shows the next card (one card per swipe), a right swipe goes back; marker, counter and the `done` markers follow. |
+| **I3** | Scroll to the overview and swipe the track (phone only) | A left swipe shows the next card. A right swipe returns to the previous card. The marker, counter, and `done` markers follow. |
 | **I4** | Tap a progress marker | It jumps to that card; exactly the markers before it are `done`; one is current. Marker 1 returns to the start and disables `←`. |
 | **I5** | `Pokaż mi` on every insight in turn | The period, grain and split buttons show the insight's focus; the drawn data is the API's for that period; the target chart is on screen and holds data; a filter insight shows the chip with its value and draws only its rows; no filter is left over from the previous insight; a calendar insight points the tooltip at its day; the chip `✕` clears the filter. |
-| **I6** | `Pomiń`, reload, `Pomiń`, `▶ Przegląd` (with an old 0.5 `andvari.introSeen` = today in storage) | The cards are shown on **every** load, also after a reload: open, at the top, card 1. `Pomiń` only scrolls to the stats and does not hide the cards; with the cards off screen `▶ Przegląd` shows and goes back to card 1. Nothing about the overview is remembered. |
+| **I6** | `Pomiń`, reload, `Pomiń`, `▶ Przegląd` (with an old 0.5 `andvari.introSeen` = today in storage) | The page starts at scroll 0 on every load. The overview starts open at card 1. `Pomiń` scrolls to the stats. When the overview is off screen, `▶ Przegląd` appears and returns to card 1. |
 
 ## Charts
 
@@ -47,14 +48,15 @@ The `empty` dataset has the seeded plans and credit pool only.
 | **C2** | Period `30 dni`, `Wszystko`, `7 dni`; `Tygodnie` on all | Each period loads the API's period (start day); one axis bucket per day; the value KPI equals the API total; the choice is remembered. `Wszystko` starts on the ledger's first day; weeks give one bucket per Monday. |
 | **C3** | Token kinds `Log`, back to `Liniowa` | Log: a log axis and four separate lines, each with data. Linear: one stack. |
 | **C4** | Theme toggle; reload | Dark by default (Void background), light after the toggle (paper background), remembered after a reload. In both themes every text token pair has contrast ≥ 4.5 (WCAG AA): fg, muted, accent-ink and warn on bg/card, on-accent on accent-btn. No colour token (categorical, token kinds, accents, heatmap, bars) is amber, orange, yellow or plain blue (hue 15–70° or 195–240° at saturation > 0.3). Every chart is redrawn with data. |
-| **C5** | Intro, charts, each split on 30 days and all, the light theme | No horizontal page scroll anywhere (`scrollWidth ≤ clientWidth`). |
+| **C5** | Now panel, intro, charts, each split on 30 days and all, the light theme | No horizontal page scroll anywhere (`scrollWidth ≤ clientWidth`). |
 | **C6** | The empty dataset | No insights: no intro and no replay button; the token KPIs show 0; all six charts exist; no error message; the periods and the theme still work. |
 | **C7** | Click every segmented control button in turn | Each button becomes pressed; a period button loads its data; after every click every chart still holds data. |
 | **C8** | `30 dni` with its answer held, then `Wszystko`; then the held answer arrives | The page ends on `Wszystko` with all history: a late answer for an older choice is dropped. |
 | **C9** | `Pokaż mi` (treemap insight) while the usage answers are held | No error; when the data arrives the treemap is drawn. |
 | **C10** | Split by `Źródło`, inspect the Sankey, switch to `Dostawca`, then inspect the Google AI Pro plan and overview | `Antigravity` and `opencode` appear as separate sources and one `google` provider. Google AI Pro counts only Antigravity. Its bar uses the list fee. The label, tooltip and subscription insight show both list and paid multipliers. |
-| **C11** | Load quota windows, then reload with no windows. Check at 360px on the phone and at desktop width. | The three provider cards show used quota, remaining quota, reset countdowns, and observation age. Pool labels appear only for Google. An expired reset dims the old meter and hides the remaining quota. The cards fit without horizontal scroll. No quota strip appears after an empty response. |
+| **C11** | Force `/api/now` to fail. Load quota windows, then reload with no windows or reset events. Check at 360px on the phone and at desktop width. | The fallback cards show used quota, remaining quota, reset countdowns, and observation age. Google has two pool labels. An expired reset dims the old meter and hides the remaining quota. The cards fit without horizontal scroll. The panel is hidden when it has no data. |
 | **C12** | Load credit balance, switch period, reload with an expired pool, then reload with no pools. Check at 360px on the phone and at desktop width. | The credits section shows remaining USD and PLN, percentage, spent vs total pool, expiry countdown, and a remaining-balance meter. Switching periods does not change the balance. An expired pool dims the meter and shows an expired label. No credits section appears after an empty response. |
+| **C13** | Load the Now panel. Hold both answers to a visibility refresh. Refresh again with HTTP 503 from `/api/now` and an empty reset list. Release the held answers. | The panel precedes the overview. Cards match the API rank and show reasons, weekly pace markers, and any reset credits. Reset times use Warsaw time. Only the recent reset appears. The newer refresh shows fallback meters and hides the empty list. Late answers cannot replace either result. |
 
 ## Calm page
 

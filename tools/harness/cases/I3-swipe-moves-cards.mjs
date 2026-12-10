@@ -6,6 +6,9 @@ export default {
   run: async h => {
     const n = (await h.api('/api/insights')).insights.length;
     await h.open();
+    await h.waitFor(() => document.querySelector('.quota-rank') && !document.getElementById('quota-events').hidden,
+      null, 'the Now panel is ready');
+    await h.page.locator('#track').scrollIntoViewIfNeeded();
     await h.swipe('#track', -300);
     await h.waitFor(() => window.__h.shown() === 1 && window.__h.current() === 1
       && document.getElementById('count').textContent.startsWith('2 /'), null, 'a left swipe shows card 2, marked and counted');

@@ -13,14 +13,16 @@ What it holds (the stories the cases rely on):
 - some unpriced rows (gpt-6.2-astra, cost NULL);
 - days with no use at all;
 - the seeded plans and a Google AI Pro discount active on the day of the test;
-- quota windows for three providers, including an expired reset.
+- ranked quota pools, reset credits, a peak multiplier, and reset history.
 """
 
 import datetime as dt
+import json
 import random
 import sqlite3
 
 from andvari import db
+from andvari.advisor import WEEKDAYS
 from andvari.ingest import Row, upsert
 
 HISTORY_DAYS = 150
@@ -75,23 +77,46 @@ def _quota(conn: sqlite3.Connection) -> None:
     now = dt.datetime.now(dt.UTC)
     entries = [
         ("anthropic", "claude", 300, 9, 270, 2, "claude", "Claude Pro"),
-        ("anthropic", "claude", 10080, 43, 4150, 2, "claude", "Claude Pro"),
-        ("openai", "codex", 300, 86, -20, 183, "codex", "ChatGPT Plus"),
-        ("openai", "codex", 10080, 56, 3900, 183, "codex", "ChatGPT Plus"),
-        ("google", "gemini", 300, 0.10, 269, 3, "antigravity", "Google AI Pro"),
-        ("google", "gemini", 10080, 0.03, 7900, 3, "antigravity", "Google AI Pro"),
-        ("google", "3p", 300, 7, None, 3, "antigravity", "Google AI Pro"),
+        ("anthropic", "claude", 10080, 43, 539, 2, "claude", "Claude Pro"),
+        ("openai", "codex", 300, 86, -20, 25, "codex", "ChatGPT Plus"),
+        ("openai", "codex", 10080, 56, 3900, 25, "codex", "ChatGPT Plus"),
+        ("google", "gemini", 300, 0.10, 269, 183, "antigravity", "Google AI Pro"),
+        ("google", "gemini", 10080, 0.03, 7900, 183, "antigravity", "Google AI Pro"),
+        ("google", "3p", 300, 100, 139, 3, "antigravity", "Google AI Pro"),
+        ("opencode-go", "go", 300, 5, 230, 1, "opencode", "OpenCode Go"),
+        ("opencode-go", "go", 10080, 87, 1900, 1, "opencode", "OpenCode Go"),
+        ("opencode-go", "go", 43200, 13, 25000, 1, "opencode", "OpenCode Go"),
     ]
 
     def at(minutes: int) -> str:
         return (now + dt.timedelta(minutes=minutes)).isoformat(timespec="microseconds").replace("+00:00", "Z")
 
-    db.upsert_quota(conn, "lab-host", "owner", [
-        dict(provider=provider, pool=pool, window_min=window, used_pct=used,
-             resets_at=at(reset) if reset is not None else None, observed_at=at(-age),
-             source=source, plan_label=plan)
+    windows = [
+        dict(provider=provider, pool=pool, window_min=window, used_pct=used, resets_at=at(reset),
+             observed_at=at(-age), source=source, plan_label=plan)
         for provider, pool, window, used, reset, age, source, plan in entries
-    ])
+    ]
+    weekly = windows[1]
+    eight_days = 8 * 1440
+    history = [
+        dict(weekly, used_pct=80, resets_at=at(-eight_days - 5), observed_at=at(-eight_days - 15)),
+        dict(weekly, used_pct=0, resets_at=at(-eight_days + 10075), observed_at=at(-eight_days)),
+        dict(weekly, used_pct=86, observed_at=at(-60)),
+    ]
+    credits = [dict(provider="openai", pool="codex", available=2, applicable=0,
+                    observed_at=at(-1), source="codex")]
+    db.upsert_quota(conn, "lab-host", "owner", history + windows, credits)
+
+    active_days = [WEEKDAYS[now.weekday()], WEEKDAYS[(now.weekday() + 1) % 7]]
+    rules = [{"factor": 2, "when": {"utc_days": {"in": active_days}}}]
+    with conn:
+        conn.execute("""
+            INSERT INTO model_catalog
+                (provider, model, name, training, input_price_usd_micros, output_price_usd_micros,
+                 multipliers_json, first_seen, last_seen)
+            VALUES ('opencode-go', 'deepseek-v4.1-flash', 'DeepSeek V4.1 Flash', 0, 100000, 200000,
+                    ?, ?, ?)
+        """, (json.dumps(rules), at(0), at(0)))
 
 
 def build(path: str, today: dt.date, empty: bool = False) -> dict:
