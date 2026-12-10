@@ -9,16 +9,27 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Where to run. github = ubuntu-latest, for when X1-255 is off.
+        type: choice
+        options: [x1-255, github]
+        default: x1-255
 
+# The job runs on the X1-255 runner by default, as ci.yml does. `runner: github` or the
+# repository variable ANDVARI_CI_RUNNER=github moves it back to ubuntu-latest. The image and
+# its tags are the same on either.
 jobs:
   publish:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON((inputs.runner || vars.ANDVARI_CI_RUNNER || 'x1-255') == 'github' && '"ubuntu-latest"' || '["self-hosted", "x1-255"]') }}
     permissions:
       contents: read
       packages: write
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: ${{ runner.environment == 'github-hosted' }}
       - name: Test before publishing
         run: uv run pytest -q
       - uses: docker/setup-buildx-action@v3
@@ -27,6 +38,12 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # X1-255 keeps the layers in ~/ci/cache/buildx (CI_CACHE comes from the runner unit).
+      # A new directory each time, then swapped in, because a local cache only ever grows.
+      - name: Layer cache on X1-255
+        id: layers
+        if: runner.environment == 'self-hosted'
+        run: echo "dir=$CI_CACHE/buildx/andvari" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@v6
         with:
           context: .
@@ -35,3 +52,10 @@ jobs:
           tags: |
             ghcr.io/morphem/andvari:latest
             ghcr.io/morphem/andvari:sha-${{ github.sha }}
+          cache-from: ${{ steps.layers.outputs.dir && format('type=local,src={0}', steps.layers.outputs.dir) || '' }}
+          cache-to: ${{ steps.layers.outputs.dir && format('type=local,dest={0}.new,mode=max', steps.layers.outputs.dir) || '' }}
+      - name: Swap in the new layer cache
+        if: steps.layers.outputs.dir
+        env:
+          DIR: ${{ steps.layers.outputs.dir }}
+        run: rm -rf "$DIR" && mv "$DIR.new" "$DIR"
