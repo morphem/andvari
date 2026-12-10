@@ -25,6 +25,7 @@ RECENT_CODEX_FILES = 8
 STATUSLINE_BUDGET_S = 0.25  # Leave time for Python startup within the 0.5 s limit.
 CODEX_AUTH = ".codex/auth.json"
 CODEX_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage"
+CODEX_GRANTS_URL = "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits"
 CODEX_API_COOLDOWN_S = 300
 CLAUDE_CREDENTIALS = ".claude/.credentials.json"
 CLAUDE_USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
@@ -140,18 +141,22 @@ def read_codex(sessions: Path, cache: dict | None = None) -> list[dict]:
                key=lambda rows: rows[0]["observed_at"], default=[])
 
 
+def _read_codex_endpoint(auth_path: Path, url: str) -> dict:
+    tokens = _object(_object(_read_json(auth_path)).get("tokens"))
+    token, account = tokens.get("access_token"), tokens.get("account_id")
+    if not isinstance(token, str) or not token or not isinstance(account, str) or not account:
+        return {}
+    request = urllib.request.Request(url, headers={"Accept": "application/json"}, method="GET")
+    request.add_unredirected_header("Authorization", f"Bearer {token}")
+    request.add_unredirected_header("ChatGPT-Account-Id", account)
+    with urllib.request.build_opener(_NoRedirect()).open(request, timeout=15) as response:
+        return _object(json.load(response))
+
+
 def read_codex_api(auth_path: Path, now: dt.datetime) -> tuple[list[dict], dict | None]:
     """Read quota windows and reset credits with the Codex CLI token."""
     try:
-        tokens = _object(_object(_read_json(auth_path)).get("tokens"))
-        token, account = tokens.get("access_token"), tokens.get("account_id")
-        if not isinstance(token, str) or not token or not isinstance(account, str) or not account:
-            return [], None
-        request = urllib.request.Request(CODEX_USAGE_URL, headers={"Accept": "application/json"})
-        request.add_unredirected_header("Authorization", f"Bearer {token}")
-        request.add_unredirected_header("ChatGPT-Account-Id", account)
-        with urllib.request.urlopen(request, timeout=15) as response:
-            body = _object(json.load(response))
+        body = _read_codex_endpoint(auth_path, CODEX_USAGE_URL)
 
         observed = _utc_text(now)
         plan = "ChatGPT Plus" if body.get("plan_type") == "plus" else None
@@ -174,6 +179,37 @@ def read_codex_api(auth_path: Path, now: dt.datetime) -> tuple[list[dict], dict 
     except Exception:
         # A local quota read must still work when the provider API fails.
         return [], None
+
+
+def read_codex_grants(auth_path: Path) -> list[dict] | None:
+    """Read the complete Codex grant list, or return None on failure."""
+    try:
+        credits = _read_codex_endpoint(auth_path, CODEX_GRANTS_URL).get("credits")
+        if not isinstance(credits, list):
+            return None
+        grants = []
+        for credit in credits:
+            grant_id, title, status = credit["id"], credit["title"], credit["status"]
+            if not all(isinstance(value, str) and value for value in (grant_id, title, status)):
+                return None
+            kind = {"Full reset (Weekly + 5 hr)": "full", "Weekly reset": "weekly",
+                    "5-hour reset": "5h"}.get(title)
+            if kind is None and credit.get("reset_type") == "codex_rate_limits":
+                kind = "full"
+            expiry = credit["expires_at"]
+            if isinstance(expiry, str) and len(expiry) == 10:
+                expiry = dt.date.fromisoformat(expiry).isoformat()
+            else:
+                expiry = _timestamp(expiry)
+            if kind is None or expiry is None:
+                return None
+            grants.append({"grant_id": grant_id, "kind": kind, "title": title, "status": status,
+                           "granted_at": _timestamp(credit.get("granted_at")), "expires_at": expiry,
+                           "redeemed_at": _timestamp(credit.get("redeemed_at"))})
+        return grants
+    except Exception:
+        # A failed or partial list cannot confirm that any grant disappeared.
+        return None
 
 
 def parse_claude(data: dict, observed: str) -> list[dict]:
@@ -380,6 +416,7 @@ class Collector:
         self.codex_api_at = float("-inf")
         self.codex_api_windows: list[dict] = []
         self.codex_api_credit: dict | None = None
+        self.codex_grant_snapshot: dict = {}
         self.opencode_api_at = float("-inf")
         self.opencode_api_windows: list[dict] = []
         self.url = os.environ.get("ANDVARI_QUOTA_URL") or DEFAULT_URL
@@ -409,7 +446,8 @@ class Collector:
         _write_json(self.state_path, state)
         return windows, True
 
-    def _push(self, state: dict, windows: list[dict], credits: list[dict], signals: list[dict]) -> bool:
+    def _push(self, state: dict, windows: list[dict], credits: list[dict], signals: list[dict],
+              grant_snapshot: dict) -> bool:
         sent = state.setdefault("sent", {})
         payload = {"machine": self.machine, "person": self.person, "windows": []}
         fingerprints = {}
@@ -431,6 +469,12 @@ class Collector:
                 if previous and (previous == fingerprint or previous[0] > fingerprint[0]):
                     continue
                 payload.setdefault(section, []).append(row)
+                fingerprints[key] = fingerprint
+        if grant_snapshot:
+            key = json.dumps([self.url, self.machine, self.person, "openai", "grants"], separators=(",", ":"))
+            fingerprint = [grant_snapshot["grants_observed_at"]]
+            if key not in sent or sent[key] < fingerprint:
+                payload.update(grant_snapshot)
                 fingerprints[key] = fingerprint
         if not fingerprints:
             return True
@@ -457,11 +501,17 @@ class Collector:
                 return True
             state = _object(_read_json(self.state_path))
             windows, credits, signals = [], [], []
+            grant_snapshot = {}
             if "codex" in sources:
                 if time.monotonic() - self.codex_api_at >= CODEX_API_COOLDOWN_S:
-                    self.codex_api_windows, self.codex_api_credit = read_codex_api(
-                        self.home / CODEX_AUTH, dt.datetime.now(dt.UTC))
+                    auth = self.home / CODEX_AUTH
+                    now = dt.datetime.now(dt.UTC)
+                    self.codex_api_windows, self.codex_api_credit = read_codex_api(auth, now)
+                    grants = read_codex_grants(auth)
+                    if grants is not None:
+                        self.codex_grant_snapshot = {"grants": grants, "grants_observed_at": _utc_text(now)}
                     self.codex_api_at = time.monotonic()
+                grant_snapshot = self.codex_grant_snapshot
                 windows.extend(self.codex_api_windows or read_codex(
                     self.home / ".codex/sessions", self.codex_cache))
                 if self.codex_api_credit is not None:
@@ -488,7 +538,7 @@ class Collector:
             if "google" in sources:
                 google, ok = self._google(state, force_google)
                 windows.extend(google)
-            return self._push(state, windows, credits, signals) and ok
+            return self._push(state, windows, credits, signals, grant_snapshot) and ok
 
 
 def main(argv=None) -> int:

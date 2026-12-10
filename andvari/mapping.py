@@ -28,6 +28,14 @@ BILLING_MODE: dict[tuple[str, str], str] = {
 
 UNKNOWN = "unknown"
 
+# Provider -> (manual reset kind, weekly schedule kind).
+RESET_BEHAVIOUR = {
+    "openai": ("restart", "rolling_from_reset"),
+    "anthropic": ("keep", "fixed"),
+    "google": (None, "fixed"),
+    "opencode-go": (None, "fixed"),
+}
+
 
 def provider_for(model: str, source: str | None = None) -> str:
     if source in PROVIDER_BY_SOURCE:

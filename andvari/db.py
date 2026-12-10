@@ -121,6 +121,33 @@ CREATE TABLE IF NOT EXISTS quota_credit (
     PRIMARY KEY (machine, person, provider, pool)
 );
 
+CREATE TABLE IF NOT EXISTS reset_grant (
+    machine           TEXT NOT NULL,
+    person            TEXT NOT NULL,
+    provider          TEXT NOT NULL,
+    pool              TEXT NOT NULL,
+    grant_id          TEXT NOT NULL,
+    kind              TEXT NOT NULL CHECK (kind IN ('full', 'weekly', '5h')),
+    model             TEXT,
+    title             TEXT NOT NULL,
+    status            TEXT NOT NULL,
+    granted_at        TEXT,
+    expires_at        TEXT NOT NULL,
+    expires_precision TEXT NOT NULL CHECK (expires_precision IN ('datetime', 'date')),
+    redeemed_at       TEXT,
+    source            TEXT NOT NULL CHECK (source IN ('api', 'manual')),
+    observed_at       TEXT NOT NULL,
+    PRIMARY KEY (machine, person, provider, grant_id)
+);
+
+-- A successful Codex list can be empty, so keep its time independently of its rows.
+CREATE TABLE IF NOT EXISTS codex_grant_snapshot (
+    machine     TEXT NOT NULL,
+    person      TEXT NOT NULL,
+    observed_at TEXT NOT NULL,
+    PRIMARY KEY (machine, person)
+);
+
 CREATE TABLE IF NOT EXISTS quota_signal (
     machine    TEXT NOT NULL,
     person     TEXT NOT NULL,
@@ -331,8 +358,49 @@ def _upsert_quota_credit(conn: sqlite3.Connection, row: dict) -> None:
         """, {**row, "cutoff": cutoff})
 
 
+def save_grant(conn: sqlite3.Connection, row: dict) -> None:
+    conn.execute("""
+        INSERT INTO reset_grant
+            (machine, person, provider, pool, grant_id, kind, model, title, status,
+             granted_at, expires_at, expires_precision, redeemed_at, source, observed_at)
+        VALUES (:machine, :person, :provider, :pool, :grant_id, :kind, :model, :title, :status,
+                :granted_at, :expires_at, :expires_precision, :redeemed_at, :source, :observed_at)
+        ON CONFLICT (machine, person, provider, grant_id) DO UPDATE SET
+            pool = excluded.pool, kind = excluded.kind, model = excluded.model, title = excluded.title,
+            status = excluded.status, granted_at = excluded.granted_at, expires_at = excluded.expires_at,
+            expires_precision = excluded.expires_precision, observed_at = excluded.observed_at,
+            redeemed_at = CASE WHEN excluded.status = 'redeemed'
+                               THEN coalesce(excluded.redeemed_at, reset_grant.redeemed_at)
+                               ELSE excluded.redeemed_at END
+        WHERE reset_grant.source = 'api' AND excluded.source = 'api'
+        """, row)
+
+
+def _save_codex_grants(conn: sqlite3.Connection, identity: dict, grants: Iterable[dict], observed_at: str):
+    snapshot = {**identity, "observed_at": observed_at}
+    cursor = conn.execute("""
+        INSERT INTO codex_grant_snapshot (machine, person, observed_at)
+        VALUES (:machine, :person, :observed_at)
+        ON CONFLICT (machine, person) DO UPDATE SET observed_at = excluded.observed_at
+        WHERE excluded.observed_at > codex_grant_snapshot.observed_at
+        """, snapshot)
+    if not cursor.rowcount:
+        return
+    for grant in grants:
+        save_grant(conn, {**grant, **snapshot, "source": "api"})
+    conn.execute("""
+        UPDATE reset_grant
+        SET status = 'redeemed', redeemed_at = coalesce(redeemed_at, :observed_at),
+            observed_at = :observed_at
+        WHERE machine = :machine AND person = :person AND provider = 'openai' AND pool = 'codex'
+          AND source = 'api' AND observed_at < :observed_at
+          AND (status <> 'redeemed' OR redeemed_at IS NULL)
+        """, snapshot)
+
+
 def upsert_quota(conn: sqlite3.Connection, machine: str, person: str, windows: list[dict],
-                 credits: Iterable[dict] = (), signals: Iterable[dict] = ()) -> int:
+                 credits: Iterable[dict] = (), signals: Iterable[dict] = (),
+                 grants: Iterable[dict] = (), grants_observed_at: str | None = None) -> int:
     """Store observations with UTC timestamps in fixed-width ISO format."""
     accepted = 0
     identity = {"machine": machine, "person": person}
@@ -367,4 +435,6 @@ def upsert_quota(conn: sqlite3.Connection, machine: str, person: str, windows: l
                 value_json = CASE WHEN excluded.last_seen >= quota_signal.last_seen
                                   THEN excluded.value_json ELSE quota_signal.value_json END
         """, ({**signal, **identity} for signal in signals))
+        if grants_observed_at is not None:
+            _save_codex_grants(conn, identity, grants, grants_observed_at)
     return accepted

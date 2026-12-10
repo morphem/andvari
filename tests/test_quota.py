@@ -378,8 +378,9 @@ def test_codex_api_reads_quota_and_reset_credits(tmp_path, monkeypatch):
     auth.write_text('{"tokens":{"access_token":"test-token","account_id":"test-account"}}')
     fixture = Path(__file__).with_name("fixtures") / "codex-quota.json"
 
-    def open_usage(request, timeout):
+    def open_usage(_opener, request, timeout):
         assert request.full_url == collector.CODEX_USAGE_URL
+        assert "consume" not in request.full_url and request.get_method() == "GET"
         assert {k.lower(): v for k, v in request.header_items()} == {
             "authorization": "Bearer test-token", "chatgpt-account-id": "test-account",
             "accept": "application/json",
@@ -387,7 +388,7 @@ def test_codex_api_reads_quota_and_reset_credits(tmp_path, monkeypatch):
         assert timeout == 15
         return fixture.open("rb")
 
-    monkeypatch.setattr(collector.urllib.request, "urlopen", open_usage)
+    monkeypatch.setattr(collector.urllib.request.OpenerDirector, "open", open_usage)
     rows, credit = collector.read_codex_api(auth, dt.datetime.fromisoformat(OBSERVED))
     assert rows == [
         window(resets_at="2026-11-24T20:06:35.000000Z"),
@@ -406,10 +407,66 @@ def test_codex_api_returns_empty_on_failure(tmp_path, monkeypatch):
     def broken(*args, **kwargs):
         raise TimeoutError
 
-    monkeypatch.setattr(collector.urllib.request, "urlopen", broken)
+    monkeypatch.setattr(collector.urllib.request.OpenerDirector, "open", broken)
     assert collector.read_codex_api(auth, now) == ([], None)
-    monkeypatch.setattr(collector.urllib.request, "urlopen", lambda *a, **k: BytesIO(b"{"))
+    assert collector.read_codex_grants(auth) is None
+    monkeypatch.setattr(collector.urllib.request.OpenerDirector, "open", lambda *a, **k: BytesIO(b"{"))
     assert collector.read_codex_api(auth, now) == ([], None)
+    assert collector.read_codex_grants(auth) is None
+
+
+def test_codex_grants_get_reads_only_grant_fields(tmp_path, monkeypatch):
+    auth = tmp_path / "auth.json"
+    auth.write_text('{"tokens":{"access_token":"test-token","account_id":"test-account"}}')
+    credits = [{"id": "RateLimitResetCredit_1", "reset_type": "codex_rate_limits",
+                "status": "available", "title": "Full reset (Weekly + 5 hr)",
+                "granted_at": OBSERVED, "expires_at": "2026-12-26",
+                "profile_user_id": "Codex Team", "description": "Ignored"}]
+    urls = []
+
+    def open_grants(_opener, request, timeout):
+        urls.append(request.full_url)
+        assert request.get_method() == "GET" and timeout == 15
+        headers = {k.lower(): v for k, v in request.header_items()}
+        assert headers == {"authorization": "Bearer test-token", "chatgpt-account-id": "test-account",
+                           "accept": "application/json"}
+        return BytesIO(json.dumps({"credits": credits}).encode())
+
+    monkeypatch.setattr(collector.urllib.request.OpenerDirector, "open", open_grants)
+    assert collector.read_codex_grants(auth) == [
+        {"grant_id": "RateLimitResetCredit_1", "kind": "full", "status": "available",
+         "title": "Full reset (Weekly + 5 hr)", "granted_at": OBSERVED,
+         "expires_at": "2026-12-26", "redeemed_at": None}]
+    credits.clear()
+    assert collector.read_codex_grants(auth) == []
+    assert urls == [collector.CODEX_GRANTS_URL] * 2
+    assert all("consume" not in url for url in urls)
+
+
+def test_grant_snapshots_mark_missing_once_and_ignore_older_lists(client):
+    def upload(stamp, grants, **scope):
+        response = client.post("/api/quota/ingest", headers=HEADERS,
+                               json=body(grants=grants, grants_observed_at=stamp, **scope))
+        assert response.status_code == 200, response.text
+
+    first = {"grant_id": "one", "kind": "full", "title": "Full reset",
+             "status": "available", "expires_at": "2026-12-26"}
+    second = {**first, "grant_id": "two"}
+    t2, t3, t4 = [f"2026-11-25T20:0{i}:00.000000Z" for i in range(1, 4)]
+    upload(OBSERVED, [first, second])
+    upload(t2, [], person="other")
+    response = client.post("/api/quota/ingest", headers=HEADERS, json=body(window()))
+    assert response.status_code == 200
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM reset_grant WHERE status = 'available'").fetchone()[0] == 2
+    upload(t2, [{**second, "status": "redeemed", "redeemed_at": OBSERVED}])
+    upload(t4, [])
+    upload(t3, [first, second, {**first, "grant_id": "delayed"}])
+    with db.connect() as conn:
+        rows = conn.execute("SELECT * FROM reset_grant ORDER BY grant_id").fetchall()
+    assert [(row["grant_id"], row["status"], row["redeemed_at"]) for row in rows] == [
+        ("one", "redeemed", t2), ("two", "redeemed", OBSERVED)]
+    assert all(row["expires_precision"] == "date" and row["source"] == "api" for row in rows)
 
 
 @pytest.fixture
@@ -635,6 +692,20 @@ def test_collector_retries_api_upload_and_uses_codex_log_during_cooldown(local, 
     assert local.collect({"codex", "claude"})
     assert probes == [0, 300] and log_reads == [300, 301]
     assert posts[2:] == [body(log_window)]
+
+
+def test_collector_uploads_empty_grant_list_and_skips_failed_probe(local, monkeypatch):
+    now, posts = [0], []
+    results = iter([[], None])
+    monkeypatch.setattr(collector.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(collector, "read_codex_api", lambda *_: ([], None))
+    monkeypatch.setattr(collector, "read_codex_grants", lambda _: next(results))
+    monkeypatch.setattr(collector, "_post", lambda _url, _key, payload: posts.append(payload))
+    assert local.collect({"codex"})
+    assert local.collect({"codex"})
+    now[0] += collector.CODEX_API_COOLDOWN_S
+    assert local.collect({"codex"})
+    assert posts == [body(grants=[], grants_observed_at=posts[0]["grants_observed_at"])]
 
 
 def test_google_gate_checks_mtime_cooldown_force_and_failure(local, monkeypatch):

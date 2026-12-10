@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse
-from pydantic import AfterValidator, BaseModel, Field, ValidationError, field_validator
+from pydantic import AfterValidator, BaseModel, Field, ValidationError, field_validator, model_validator
 
 from . import advisor, db, ingest, insights, model_catalog, queries, report
 
@@ -319,6 +319,41 @@ def _quota_utc_timestamp(value: str) -> str:
 QuotaTimestamp = Annotated[str, AfterValidator(_quota_utc_timestamp)]
 
 
+def _grant_expiry(value: str) -> str:
+    try:
+        if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+            return dt.date.fromisoformat(value).isoformat()
+        if "T" in value or " " in value:
+            stamp = dt.datetime.fromisoformat(value)
+            if stamp.tzinfo is None:
+                stamp = stamp.replace(tzinfo=ZoneInfo(ingest.TIMEZONE))
+            return _utc_text(stamp.astimezone(dt.UTC))
+    except (ValueError, OverflowError):
+        pass
+    raise ValueError("Use an ISO-8601 expiry date or date and time.")
+
+
+GrantExpiry = Annotated[str, AfterValidator(_grant_expiry)]
+GrantKind = Literal["full", "weekly", "5h"]
+GrantId = Annotated[str, Field(min_length=1, max_length=128)]
+
+
+class CodexGrant(BaseModel):
+    provider: Literal["openai"] = "openai"
+    pool: Literal["codex"] = "codex"
+    grant_id: GrantId
+    kind: GrantKind
+    model: None = None
+    title: str = Field(min_length=1, max_length=200)
+    status: str = Field(pattern=NAME_RE.pattern)
+    granted_at: QuotaTimestamp | None = None
+    expires_at: GrantExpiry
+    redeemed_at: QuotaTimestamp | None = None
+
+    def row(self) -> dict:
+        return {**self.model_dump(), "expires_precision": "date" if len(self.expires_at) == 10 else "datetime"}
+
+
 class QuotaWindow(BaseModel):
     provider: str = Field(pattern=NAME_RE.pattern)
     pool: str = Field(pattern=NAME_RE.pattern)
@@ -362,6 +397,16 @@ class QuotaBody(BaseModel):
     windows: list[QuotaWindow] = Field(max_length=10000)
     credits: list[QuotaCredit] = Field(default_factory=list, max_length=10000)
     signals: list[QuotaSignal] = Field(default_factory=list, max_length=10000)
+    grants: list[CodexGrant] | None = Field(None, max_length=10000)
+    grants_observed_at: QuotaTimestamp | None = None
+
+    @model_validator(mode="after")
+    def check_grant_snapshot(self):
+        if (self.grants is None) != (self.grants_observed_at is None):
+            raise ValueError("Provide the grants list and its observation time together.")
+        if self.grants and len({grant.grant_id for grant in self.grants}) != len(self.grants):
+            raise ValueError("Use each grant ID once per list.")
+        return self
 
 
 def _require_quota_key(x_quota_key: str | None = Header(None), x_api_key: str | None = Header(None)):
@@ -394,7 +439,9 @@ def ingest_quota(body: QuotaBody = Depends(_quota_body)):
             accepted = db.upsert_quota(conn, body.machine, body.person,
                                        [window.model_dump() for window in body.windows],
                                        (credit.model_dump() for credit in body.credits),
-                                       (signal.model_dump() for signal in body.signals))
+                                       (signal.model_dump() for signal in body.signals),
+                                       (grant.row() for grant in body.grants or []),
+                                       body.grants_observed_at)
         return {"accepted": accepted}
     finally:
         conn.close()
