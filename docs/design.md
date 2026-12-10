@@ -55,7 +55,7 @@ If that reader fails, the server records the error without blocking the other so
   Both fees use integer micro-dollars. NULL means the ledger uses the list fee.
 - `credit_pool` — `(provider, name, started_on)` → total grant in micro-dollars, optional
   `adjustment_usd_micros` offset for external spend, expiry date, and optional PLN/USD rate in
-  micro-PLN. The dashboard shows remaining USD/PLN balance and days left beside the quota strip.
+  micro-PLN. The dashboard shows remaining USD/PLN balance and days left in the credit section.
 
 Prices stay apart from facts in principle. In step 1 the cost comes from ccusage at ingest time
 and is frozen: a past row keeps its cost unless its tokens change. Today and yesterday are
@@ -92,20 +92,22 @@ The collector sends quota fields to Andvari. It uses a separate key on the LAN i
 The server reads the public OpenCode Go catalog and serves quota from SQLite.
 The quota API and the page are behind Authelia on the public name. SWAG blocks quota ingest.
 
-The quota strip shows one card per provider before the charts. If multiple machines report
-the same pool and window, the card shows the newest observation. Each footer shows the age of
-its latest observation. A reset time in the past means the last observation no longer describes
-the active window. The page dims that bar and hides the remaining quota until a new observation.
+The Now panel shows a card for each ranked quota pool. If the advisor request fails, the panel
+uses the quota API and groups the windows by provider. If multiple machines report the same
+pool and window, the card shows the newest observation. Each footer shows the age of its latest
+observation. After a reset, the page dims the expired meter and hides the remaining quota
+until it receives a new observation.
 
 ## Page intro (2026-11-22)
 
-The owner did not know what to look at on the page. On the first open each day, the page shows
-a story of 5–7 insights before the charts (swipe on a phone, buttons or arrow keys on a
-desktop). Each insight comes from a rule in `andvari/insights.py` on the daily rows: this week
-vs the same weekdays of last week, the record day (all time and this month) and its driver,
-model share of value, cache share and estimated saving, plan value vs fee this month, a new
-source, new models, a model that stopped, and the machine split. A rule with no data returns
-nothing. Rules rank by a fixed score. Daily grain means no hour, weekday-of-use or streak facts.
+The owner did not know what to look at on the page. On every load, the page shows
+a story of 5–7 insights between the Now panel and the charts. Use a swipe on a phone or the
+buttons or arrow keys on a desktop. Each insight comes from a rule in `andvari/insights.py` on
+the daily rows: this week vs the same weekdays of last week, the record day (all time and this
+month) and its driver, model share of value, cache share and estimated saving, plan value vs
+fee this month, a new source, new models, a model that stopped, and the machine split.
+A rule with no data returns nothing. Rules rank by a fixed score. Daily grain means no hour,
+weekday-of-use or streak facts.
 
 The cache saving needs a fresh-input price per model. ccusage stores one cost per row; a
 per-kind regression on daily rows is not stable (Claude's fresh input is tiny; Codex splits
@@ -157,8 +159,8 @@ result as an estimate.
      reset field remains open until the provider offers another reset.
    - Serve recent resets, current reset credits, and signals through `GET /api/quota/events`.
 
-   Page work remains open. Show reset markers on the daily chart. Consider a weekly limit
-   percentage line alongside the cost at API list price.
+   The Now panel shows resets from the last seven days. Reset markers on the daily chart remain
+   open. Consider a weekly limit percentage line alongside the cost at API list price.
 9. **"Now" advisor** (owner, 2026-12-10).
 
    Backend work is complete.
@@ -169,4 +171,7 @@ result as an estimate.
    - Serve weekly pace, reset credits, active price multipliers, and ranked quota pools through `GET /api/now`.
    - Serve the advisor, quota, quota events, usage, and insights through read-only MCP tools.
 
-   The page panel remains open. Use `/api/now` for quota state and ranking and `/api/credits` for credit pools.
+   The Now panel is complete. It uses `/api/now` for quota state and ranking and
+   `/api/quota/events` for recent resets. It refreshes both endpoints every five minutes while
+   the page is visible and when the page becomes visible. The credit section uses `/api/credits`.
+   Reset markers on the daily chart remain open in step 8.

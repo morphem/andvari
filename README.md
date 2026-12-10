@@ -324,9 +324,15 @@ python3 -c "import sqlite3, os; c = sqlite3.connect(os.path.expanduser(
   Light theme: the darkened accents (`#6b48f5`, `#12b394`) on paper. Every colour is a CSS token
   (`web/index.html`, `:root`); the charts read the same tokens. (v0.5.0's green Matrix look was
   "too loud".)
-- **Overview on every load (owner, 2026-11-22).** The insight cards are at the top, at card 1, on
-  every load; the stats start below with the heatmap. `Pomiń` and the last card only scroll to the
-  stats; `▶ Przegląd` (shown while the cards are off screen) goes back to card 1. No "seen" flag.
+- **Now panel.** The top of the page shows ranked subscription pools from `/api/now`.
+  Each card shows a reason, quota windows, weekly pace when known, and any reset credits.
+  Reset times use Warsaw time. The list uses `/api/quota/events` for resets from the last seven days.
+  The page refreshes both endpoints every five minutes while visible and when it becomes visible.
+  If the advisor request fails, the panel uses `/api/quota` for the limit cards.
+  Reset markers on the daily chart remain open.
+- **Overview on every load (owner, 2026-11-22).** The overview starts at card 1 below the Now panel.
+  The stats start below the overview with the heatmap. The skip button and the last card scroll
+  to the stats. The replay button appears when the overview is off screen and returns to card 1.
 - **Browser harness (owner, 2026-11-22: "the Huginn way").** `tools/harness/`: Playwright, the
   real app on a synthetic ledger (never the real database), phone (Pixel 7) and desktop profiles,
   `--slow`/`--latency` for a slow phone. Cases: `docs/frontend-test-cases.md`. CI runs the smoke
