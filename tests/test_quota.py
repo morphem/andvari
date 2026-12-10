@@ -2,6 +2,7 @@ import datetime as dt
 import fcntl
 import json
 import os
+import sqlite3
 import stat
 import subprocess
 import sys
@@ -48,7 +49,8 @@ def client(tmp_path, monkeypatch):
 def test_db_migration_is_idempotent(tmp_path):
     path = tmp_path / "old.sqlite"
     conn = db.connect(path)
-    conn.execute("DROP TABLE quota_window")
+    assert db.upsert_quota(conn, "lab", "owner", [window()]) == 1
+    conn.execute("ALTER TABLE quota_window DROP COLUMN status")
     conn.execute("UPDATE plan SET note = 'covers Codex; fee not confirmed' WHERE provider = 'openai'")
     conn.commit()
     conn.close()
@@ -56,8 +58,8 @@ def test_db_migration_is_idempotent(tmp_path):
     assert conn.execute("SELECT note FROM plan WHERE provider = 'openai'").fetchone()[0] == "covers Codex"
     cols = conn.execute("PRAGMA table_info('quota_window')").fetchall()
     assert [r["name"] for r in cols if r["pk"]] == ["machine", "person", "provider", "pool", "window_min"]
-    assert [r["name"] for r in cols if not r["notnull"]] == ["resets_at", "plan_label"]
-    assert db.upsert_quota(conn, "lab", "owner", [window()]) == 1
+    assert [r["name"] for r in cols if not r["notnull"]] == ["resets_at", "plan_label", "status"]
+    assert tuple(conn.execute("SELECT used_pct, status FROM quota_window").fetchone()) == (9, None)
     conn.close()
     conn = db.connect(path)
     assert conn.execute("SELECT COUNT(*) FROM quota_window").fetchone()[0] == 1
@@ -101,7 +103,7 @@ def test_quota_history_records_changes_and_ignores_reset_jitter():
             (10, rows[3]["resets_at"], "codex"), (10, None, "codex"),
         ]
         assert dict(conn.execute("SELECT * FROM quota_window").fetchone()) == {
-            "machine": "lab", "person": "owner", **newest,
+            "machine": "lab", "person": "owner", "status": None, **newest,
         }
     conn.close()
 
@@ -216,13 +218,37 @@ def test_get_and_ingest_normalize_timestamps_and_sort_windows(client):
         ("google", "3p", 300), ("google", "gemini", 300),
     ]
     assert data["windows"][1] == {
-        "machine": "lab-host", "person": "owner",
+        "machine": "lab-host", "person": "owner", "status": None,
         **window(observed_at="2026-11-25T20:00:00.100000Z", used_pct=100),
     }
     assert data["windows"][2]["resets_at"] is None
     no_options = window(pool="other")
     del no_options["resets_at"], no_options["plan_label"]
     assert client.post("/api/quota/ingest", headers=HEADERS, json=body(no_options)).status_code == 200
+
+
+def test_opencode_quota_ingest_preserves_status_and_percent(client):
+    row = window(provider="opencode-go", pool="go", source="opencode", status="rate-limited")
+    assert client.post("/api/quota/ingest", headers=HEADERS, json=body(row)).status_code == 200
+    stored, = client.get("/api/quota").json()["windows"]
+    assert (stored["status"], stored["used_pct"]) == ("rate-limited", 9)
+
+
+def test_now_endpoint_reads_latest_windows_across_machines_and_people(client):
+    assert client.get("/api/now").json()["ranking"] == []
+    now = dt.datetime.now(dt.UTC)
+    weekly = window(window_min=10080, used_pct=25, observed_at=now.isoformat(),
+                    resets_at=(now + dt.timedelta(hours=80)).isoformat())
+    older = weekly | {"used_pct": 90, "observed_at": (now - dt.timedelta(minutes=1)).isoformat()}
+    assert client.post("/api/quota/ingest", headers=HEADERS, json=body(older)).status_code == 200
+    assert client.post("/api/quota/ingest", headers=HEADERS,
+                       json=body(weekly, machine="mini-pc", person="other")).status_code == 200
+    result = client.get("/api/now").json()
+    pool, = result["pools"]
+    assert (pool["provider"], pool["pool"]) == ("openai", "codex")
+    assert pool["windows"][0]["used_pct"] == 25
+    assert pool["burn_pct_per_hour"] == pytest.approx(75 / 80, rel=1e-3)
+    assert result["ranking"][0]["reason_code"] == "plenty_left"
 
 
 def test_quota_events_accepts_old_collectors_and_matches_credits_to_manual_resets(client):
@@ -386,6 +412,53 @@ def test_codex_api_returns_empty_on_failure(tmp_path, monkeypatch):
     assert collector.read_codex_api(auth, now) == ([], None)
 
 
+@pytest.fixture
+def opencode_db(tmp_path):
+    path = tmp_path / "OpenCode usage?.db"
+    conn = sqlite3.connect(path)
+    with conn:
+        conn.execute("CREATE TABLE credential (integration_id TEXT PRIMARY KEY, value TEXT)")
+        conn.execute("INSERT INTO credential VALUES (?, ?)",
+                     ("opencode-go", '{"type":"api","key":"fake-go-key"}'))
+    conn.close()
+    return path
+
+
+def test_read_opencode_go(opencode_db, monkeypatch):
+    def open_usage(request, timeout):
+        assert request.full_url == collector.OPENCODE_USAGE_URL
+        assert request.get_header("User-agent") == "Andvari"
+        assert request.unredirected_hdrs["Authorization"] == "Bearer fake-go-key"
+        assert "Authorization" not in request.headers
+        assert timeout == 15
+        usage = {name: {"percent": percent, "status": status, "resetsAt": RESET}
+                 for name, percent, status in (("rolling", 99.5, "rate-limited"),
+                                               ("weekly", 20, "ok"), ("monthly", 30, "ok"))}
+        return BytesIO(json.dumps({"usage": usage}).encode())
+
+    monkeypatch.setattr(collector.urllib.request, "urlopen", open_usage)
+    rows = collector.read_opencode_go(opencode_db, dt.datetime.fromisoformat(OBSERVED))
+    assert rows == [window(provider="opencode-go", pool="go", source="opencode",
+                           plan_label="OpenCode Go", window_min=minutes, used_pct=used, status=status)
+                    for minutes, used, status in ((300, 99.5, "rate-limited"),
+                                                  (10080, 20, "ok"), (43200, 30, "ok"))]
+
+
+def test_read_opencode_go_returns_empty_on_failure(opencode_db, monkeypatch):
+    now = dt.datetime.fromisoformat(OBSERVED)
+    missing = opencode_db.with_name("missing.db")
+    assert collector.read_opencode_go(missing, now) == []
+    assert not missing.exists()
+
+    def broken(*args, **kwargs):
+        raise TimeoutError
+
+    monkeypatch.setattr(collector.urllib.request, "urlopen", broken)
+    assert collector.read_opencode_go(opencode_db, now) == []
+    monkeypatch.setattr(collector.urllib.request, "urlopen", lambda *a, **k: BytesIO(b"{"))
+    assert collector.read_opencode_go(opencode_db, now) == []
+
+
 def claude_data():
     return {"rate_limits": {
         "five_hour": {"used_percentage": 21.5, "resets_at": 1795550795},
@@ -500,6 +573,24 @@ def local(tmp_path, monkeypatch):
     c.key_path.parent.mkdir()
     c.key_path.write_text(KEY + "\n")
     return c
+
+
+def test_opencode_collector_cooldown(local, monkeypatch):
+    at = 0
+    probes, sent = [], []
+    row = window(provider="opencode-go", pool="go", source="opencode", status="ok")
+
+    def probe(path, now):
+        probes.append(path)
+        return [row] if len(probes) == 1 else []
+
+    monkeypatch.setattr(collector.time, "monotonic", lambda: at)
+    monkeypatch.setattr(collector, "read_opencode_go", probe)
+    monkeypatch.setattr(collector, "_post", lambda url, key, payload: sent.append(payload))
+    for at in (0, 299, 300, 301):
+        assert local.collect({"opencode"})
+    assert probes == [local.home / collector.OPENCODE_DB] * 2
+    assert [p["windows"] for p in sent] == [[row]]
 
 
 def test_collector_retries_api_upload_and_uses_codex_log_during_cooldown(local, monkeypatch):

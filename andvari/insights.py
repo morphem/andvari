@@ -1,6 +1,6 @@
 """Insights for the page intro: a few true, short facts about the usage data.
 
-Deterministic, computed from usage_daily only (no LLM call). Each rule returns
+Deterministic, computed from the ledger (no LLM call). Each rule returns
 one insight or None when its data is missing. `insights()` ranks them by score
 and returns the top ones. Text is Polish (the page reader reads Polish);
 numbers use pl-PL formatting.
@@ -9,12 +9,16 @@ Data is daily, so there is no hour, weekday-of-use or streak insight.
 """
 
 import datetime as dt
+import json
 import math
 import sqlite3
 from collections import defaultdict
 from decimal import ROUND_HALF_UP, Decimal
+from zoneinfo import ZoneInfo
 
+from .ingest import TIMEZONE
 from .mapping import provider_for
+from .model_catalog import MICROS_PER_USD, PROVIDER as CATALOG_PROVIDER
 from .queries import subscriptions
 
 MAX_INSIGHTS = 7
@@ -528,14 +532,55 @@ def machine_split(rows, today: dt.date):
                      "metric": "tokens"})
 
 
+def _catalog_limit(value: int | None) -> str:
+    if value is None:
+        return "model bezpłatny"
+    amount = (Decimal(value) / MICROS_PER_USD).normalize()
+    return f"{amount:f}".replace(".", ",") + NBSP + "USD"
+
+
+def catalog_changes(conn: sqlite3.Connection, today: dt.date):
+    def midnight(day: dt.date) -> str:
+        timestamp = dt.datetime.combine(day, dt.time(), ZoneInfo(TIMEZONE)).astimezone(dt.UTC)
+        return timestamp.isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+    changes = conn.execute("""
+        SELECT c.*, m.name FROM model_catalog_change AS c
+        JOIN model_catalog AS m ON m.model = c.model AND m.provider = ?
+        WHERE c.seen_at >= ? AND c.seen_at < ?
+        ORDER BY c.seen_at DESC, c.model, c.rowid
+    """, (CATALOG_PROVIDER, midnight(today - dt.timedelta(days=6)),
+          midnight(today + dt.timedelta(days=1)))).fetchall()
+    if not changes:
+        return None
+    details = []
+    for row in changes:
+        name, kind = row["name"], row["kind"]
+        if kind == "added":
+            details.append(f"Model {name} dołączył do katalogu.")
+        elif kind == "removed":
+            details.append(f"Model {name} zniknął z katalogu.")
+        elif kind == "price_changed":
+            details.append(f"Zmieniła się cena modelu {name}.")
+        else:
+            before, after = json.loads(row["before"]), json.loads(row["after"])
+            action = "zmienił się"
+            if before is not None and after is not None:
+                action = "wzrósł" if after > before else "spadł"
+            details.append(f"Limit modelu {name} {action} ({_catalog_limit(before)} → {_catalog_limit(after)}).")
+    return _insight("opencode_go_catalog", 85, "Zmiany w katalogu OpenCode Go", " ".join(details),
+                    {"value": str(len(changes))}, {"period": "7", "chart": "cost",
+                                                   "filter": {"provider": CATALOG_PROVIDER}})
+
+
 def insights(conn: sqlite3.Connection, today: dt.date, limit: int = MAX_INSIGHTS) -> list[dict]:
     rows = _load(conn, today)
-    if not rows:
-        return []
-    found = [week_vs_week(rows, today), record_day(rows, today), month_record(rows, today),
-             model_share(rows, today), cache_savings(rows, today),
-             subscription_value(conn, today), new_source(rows, today),
-             new_models(rows, today), stopped_model(rows, today), machine_split(rows, today)]
+    found = [catalog_changes(conn, today)]
+    if rows:
+        found.extend([week_vs_week(rows, today), record_day(rows, today), month_record(rows, today),
+                      model_share(rows, today), cache_savings(rows, today),
+                      subscription_value(conn, today), new_source(rows, today),
+                      new_models(rows, today), stopped_model(rows, today), machine_split(rows, today)])
     found = [i for i in found if i]
     found.sort(key=lambda i: (-i["score"], i["id"]))
     return found[:limit]

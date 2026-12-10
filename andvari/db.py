@@ -77,6 +77,7 @@ CREATE TABLE IF NOT EXISTS quota_window (
     observed_at TEXT   NOT NULL,
     source     TEXT    NOT NULL,
     plan_label TEXT,
+    status     TEXT CHECK (status IN ('ok', 'rate-limited')),
     PRIMARY KEY (machine, person, provider, pool, window_min)
 );
 
@@ -130,6 +131,36 @@ CREATE TABLE IF NOT EXISTS quota_signal (
     last_seen  TEXT NOT NULL,
     PRIMARY KEY (machine, person, provider, name)
 );
+
+CREATE TABLE IF NOT EXISTS model_catalog (
+    provider                   TEXT    NOT NULL,
+    model                      TEXT    NOT NULL,
+    name                       TEXT    NOT NULL,
+    release_date               TEXT,
+    monthly_usage_usd_micros   INTEGER,
+    training                   INTEGER NOT NULL,
+    input_price_usd_micros     INTEGER NOT NULL,
+    output_price_usd_micros    INTEGER NOT NULL,
+    multipliers_json           TEXT    NOT NULL,
+    first_seen                 TEXT    NOT NULL,
+    last_seen                  TEXT    NOT NULL,
+    removed_at                 TEXT,
+    PRIMARY KEY (provider, model)
+);
+
+CREATE TABLE IF NOT EXISTS model_catalog_fetch (
+    provider   TEXT PRIMARY KEY,
+    fetched_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS model_catalog_change (
+    seen_at TEXT NOT NULL,
+    model   TEXT NOT NULL,
+    kind    TEXT NOT NULL CHECK (kind IN ('added', 'removed', 'limit_changed', 'price_changed')),
+    before  TEXT,
+    after   TEXT
+);
+CREATE INDEX IF NOT EXISTS model_catalog_change_seen_at ON model_catalog_change (seen_at);
 
 -- Credit pools (for example Google Cloud Free Trial): amounts in integer micro-dollars.
 -- adjustment_usd_micros shifts spent credit for spend outside usage_daily (positive = more spent).
@@ -196,6 +227,17 @@ def _add_paid_plan_fee(conn: sqlite3.Connection) -> None:
             conn.execute("ALTER TABLE plan ADD COLUMN paid_usd_micros INTEGER")
 
 
+def _add_quota_status(conn: sqlite3.Connection) -> None:
+    query = "SELECT 1 FROM pragma_table_info('quota_window') WHERE name='status'"
+    if conn.execute(query).fetchone():
+        return
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if not conn.execute(query).fetchone():
+            conn.execute("ALTER TABLE quota_window ADD COLUMN status TEXT"
+                         " CHECK (status IN ('ok', 'rate-limited'))")
+
+
 def connect(path: Path | str | None = None) -> sqlite3.Connection:
     path = Path(path) if path else db_path()
     if str(path) != ":memory:":
@@ -207,6 +249,7 @@ def connect(path: Path | str | None = None) -> sqlite3.Connection:
     _drop_source_check(conn)
     conn.executescript(SCHEMA)
     _add_paid_plan_fee(conn)
+    _add_quota_status(conn)
     conn.executemany(
         "INSERT OR IGNORE INTO plan"
         " (provider, name, fee_usd_micros, valid_from, note, paid_usd_micros)"
@@ -297,17 +340,17 @@ def upsert_quota(conn: sqlite3.Connection, machine: str, person: str, windows: l
         if not conn.in_transaction:
             conn.execute("BEGIN IMMEDIATE")
         for window in windows:
-            row = {**window, **identity}
+            row = {"status": None, **window, **identity}
             cursor = conn.execute("""
             INSERT INTO quota_window
                 (machine, person, provider, pool, window_min, used_pct,
-                 resets_at, observed_at, source, plan_label)
+                 resets_at, observed_at, source, plan_label, status)
             VALUES (:machine, :person, :provider, :pool, :window_min, :used_pct,
-                    :resets_at, :observed_at, :source, :plan_label)
+                    :resets_at, :observed_at, :source, :plan_label, :status)
             ON CONFLICT (machine, person, provider, pool, window_min) DO UPDATE SET
                 used_pct = excluded.used_pct, resets_at = excluded.resets_at,
                 observed_at = excluded.observed_at, source = excluded.source,
-                plan_label = excluded.plan_label
+                plan_label = excluded.plan_label, status = excluded.status
             WHERE excluded.observed_at >= quota_window.observed_at
             """, row)
             if cursor.rowcount:

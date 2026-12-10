@@ -81,15 +81,15 @@ person, provider, pool, and window length. Equal timestamps may replace a row. O
 do not replace a row. The server normalizes the observed and reset times to UTC before storage.
 SQLite compares the fixed-width timestamps during the upsert.
 
-The [collector](../andvari/quota_collector.py) runs in `lab-host`. It reads the Codex and
-Claude Code quota APIs. Codex session quota events and the Claude Code status line serve as
+The [collector](../andvari/quota_collector.py) runs in `lab-host`. It reads the Codex,
+Claude Code, and OpenCode Go quota APIs. Codex session quota events and the Claude Code status line serve as
 fallbacks. The collector handles quota data only.
 Google Antigravity uses `agy /usage` because the conversation DB does not report quota.
 The collector checks the conversation DB modification time and limits the probe rate.
 It excludes partner pools with no use and no active reset.
 
-The collector sends only quota fields, not prompts, transcripts, or provider credentials.
-It uses a separate key on the LAN ingest route. The server does not contact any provider.
+The collector sends quota fields to Andvari. It uses a separate key on the LAN ingest route.
+The server reads the public OpenCode Go catalog and serves quota from SQLite.
 The quota API and the page are behind Authelia on the public name. SWAG blocks quota ingest.
 
 The quota strip shows one card per provider before the charts. If multiple machines report
@@ -138,7 +138,7 @@ result as an estimate.
    - Codex: `GET https://chatgpt.com/backend-api/wham/usage` (Codex CLI token) returns
      `rate_limit_reset_credits.available_count` (2 on 2026-12-10) and
      `applicable_available_count` (0). The owner can reset now, so the second field does not
-     mean "usable now"; its meaning is unknown. Store both, interpret neither.
+     mean "usable now". Its meaning is unknown. The ledger stores both counts.
    - Anthropic: `api/oauth/usage` has no known reset-count field. It has many code-named
      fields that were all `null` after the reset. Anthropic gave a reset in the subscription,
      and a weekly reset for Fable only (owner's memory). Record which unknown top-level
@@ -146,7 +146,7 @@ result as an estimate.
    - Google Antigravity: `agy /usage` has no reset count. Google also reset quotas for all
      users; weekly windows stay fixed. Observe only.
 
-   Backend work complete:
+   Backend work is complete.
    - Store accepted usage changes and reset-time changes in `quota_observation`. Keep the latest
      value in `quota_window`. Treat reset times less than 60 seconds apart as equal for history.
    - Record usage drops of at least 10 percentage points in `quota_reset`. A drop before the
@@ -159,7 +159,14 @@ result as an estimate.
 
    Page work remains open. Show reset markers on the daily chart. Consider a weekly limit
    percentage line alongside the cost at API list price.
-9. **"Now" advisor** (owner, 2026-12-10). At the top of the page: the current state of every
-   limit (5-hour, weekly, reset credits, credit pools) and a ranked "use this first" list for
-   the current hour. Also watch the OpenCode Go model list for new models and quota changes.
-   Design is open.
+9. **"Now" advisor** (owner, 2026-12-10).
+
+   Backend work is complete.
+
+   - Collect the rolling, weekly, and billing-month quotas for OpenCode Go.
+   - Refresh the public OpenCode Go catalog in the hourly loop. Record model, limit, and price changes.
+   - Include recent catalog changes in `GET /api/insights`.
+   - Serve weekly pace, reset credits, active price multipliers, and ranked quota pools through `GET /api/now`.
+   - Serve the advisor, quota, quota events, usage, and insights through read-only MCP tools.
+
+   The page panel remains open. Use `/api/now` for quota state and ranking and `/api/credits` for credit pools.

@@ -8,12 +8,14 @@ import http.client
 import json
 import os
 import signal
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import time
 import urllib.error
 import urllib.request
+from contextlib import closing
 from pathlib import Path
 
 DEFAULT_URL = "http://192.168.1.10:4195/api/quota/ingest"
@@ -33,6 +35,10 @@ CLAUDE_API_IGNORED_KEYS = {
     "seven_day_breakdown", "member_dashboard_available", "email", "user_id", "account_id",
 }
 SIGNAL_VALUE_LIMIT = 2000
+OPENCODE_DB = ".local/share/opencode/opencode.db"
+OPENCODE_USAGE_URL = "https://opencode.ai/inference/go/v1/usage"
+OPENCODE_API_COOLDOWN_S = 300
+SOURCES = ("codex", "claude", "google", "opencode")
 
 
 def _object(value) -> dict:
@@ -228,6 +234,41 @@ def read_claude_api(credentials: Path, now: dt.datetime) -> tuple[list[dict], li
     return windows, signals
 
 
+def read_opencode_go(db_path: Path, now: dt.datetime) -> list[dict]:
+    """Read quota windows with the OpenCode Go credential."""
+    try:
+        with closing(sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+            row = conn.execute("SELECT value FROM credential WHERE integration_id = ?",
+                               ("opencode-go",)).fetchone()
+        key = _object(json.loads(row[0])).get("key") if row else None
+        if not isinstance(key, str) or not key or not key.isascii() or not key.isprintable():
+            return []
+        request = urllib.request.Request(OPENCODE_USAGE_URL, headers={
+            "Accept": "application/json", "User-Agent": "Andvari",
+        })
+        request.add_unredirected_header("Authorization", f"Bearer {key}")
+        with urllib.request.urlopen(request, timeout=15) as response:
+            usage = _object(_object(json.load(response)).get("usage"))
+
+        observed = _utc_text(now)
+        windows = []
+        # 43200 labels the billing month. Its actual length can vary.
+        for name, minutes in (("rolling", 300), ("weekly", 10080), ("monthly", 43200)):
+            bucket = _object(usage.get(name))
+            used, status, reset = bucket.get("percent"), bucket.get("status"), bucket.get("resetsAt")
+            if not _percent(used) or status not in ("ok", "rate-limited"):
+                return []
+            window = _window("opencode-go", "go", minutes, used, reset, observed,
+                             "opencode", "OpenCode Go")
+            if reset is not None and window["resets_at"] is None:
+                return []
+            windows.append({**window, "status": status})
+        return windows
+    except Exception:
+        # Do not expose credentials or response data on failure.
+        return []
+
+
 def parse_google(data: dict, observed: str) -> list[dict]:
     data = _object(data)
     if data.get("status") != "SUCCESS":
@@ -339,6 +380,8 @@ class Collector:
         self.codex_api_at = float("-inf")
         self.codex_api_windows: list[dict] = []
         self.codex_api_credit: dict | None = None
+        self.opencode_api_at = float("-inf")
+        self.opencode_api_windows: list[dict] = []
         self.url = os.environ.get("ANDVARI_QUOTA_URL") or DEFAULT_URL
         self.key_path = Path(os.environ.get("ANDVARI_QUOTA_KEY_FILE")
                              or home / ".config/andvari_quota_key").expanduser()
@@ -382,6 +425,8 @@ class Collector:
                 identity.extend(row[field] for field in key_fields)
                 key = json.dumps(identity, separators=(",", ":"))
                 fingerprint = [row["observed_at"], *(row[field] for field in value_fields)]
+                if section == "windows" and "status" in row:
+                    fingerprint.append(row["status"])
                 previous = sent.get(key)
                 if previous and (previous == fingerprint or previous[0] > fingerprint[0]):
                     continue
@@ -432,6 +477,13 @@ class Collector:
                         self.claude_api_signals = discovered
                 windows.extend(self.claude_api_windows or _array(_read_json(self.claude)))
                 signals.extend(self.claude_api_signals)
+            if "opencode" in sources:
+                if time.monotonic() - self.opencode_api_at >= OPENCODE_API_COOLDOWN_S:
+                    api = read_opencode_go(self.home / OPENCODE_DB, dt.datetime.now(dt.UTC))
+                    self.opencode_api_at = time.monotonic()
+                    if api:
+                        self.opencode_api_windows = api
+                windows.extend(self.opencode_api_windows)
             ok = True
             if "google" in sources:
                 google, ok = self._google(state, force_google)
@@ -447,10 +499,10 @@ def main(argv=None) -> int:
     mode.add_argument("--claude-statusline", action="store_true", help="Save the Claude stdin snapshot.")
     parser.add_argument("--push", action="store_true", help="Start a detached Claude snapshot push.")
     parser.add_argument("--force-google", action="store_true", help="Probe Google now with --once.")
-    for source in ("codex", "claude", "google"):
+    for source in SOURCES:
         parser.add_argument(f"--{source}", action="store_true", help=f"Select the {source} source.")
     args = parser.parse_args(argv)
-    sources = {source for source in ("codex", "claude", "google") if getattr(args, source)}
+    sources = {source for source in SOURCES if getattr(args, source)}
     collector = Collector(Path.home())
     if args.claude_statusline:
         if sources or args.force_google:
@@ -459,7 +511,7 @@ def main(argv=None) -> int:
         return 0
     if args.push:
         parser.error("--push requires --claude-statusline.")
-    sources = sources or {"codex", "claude", "google"}
+    sources = sources or set(SOURCES)
     if args.force_google and (not args.once or "google" not in sources):
         parser.error("--force-google requires --once and the Google source.")
     try:

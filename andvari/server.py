@@ -14,14 +14,14 @@ import threading
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import AfterValidator, BaseModel, Field, ValidationError, field_validator
 
-from . import db, ingest, insights, queries, report
+from . import advisor, db, ingest, insights, model_catalog, queries, report
 
 log = logging.getLogger("andvari")
 WEB_DIR = Path(os.environ.get("ANDVARI_WEB_DIR") or Path(__file__).parent.parent / "web")
@@ -99,8 +99,22 @@ def run_space(space: Space) -> None:
         conn.close()
 
 
+def refresh_catalog(startup: bool) -> None:
+    try:
+        conn = db.connect()
+        try:
+            model_catalog.refresh(conn, dt.datetime.now(dt.UTC), startup=startup)
+        finally:
+            conn.close()
+    except Exception:
+        log.exception("OpenCode Go catalog update failed")
+
+
 async def hourly_loop() -> None:
+    startup = True
     while True:
+        await asyncio.to_thread(refresh_catalog, startup)
+        startup = False
         for space in spaces():
             await asyncio.to_thread(run_space, space)
         log.info("hourly loop: next run in %ss", INTERVAL_S)
@@ -172,6 +186,20 @@ def get_quota():
                      provider, pool, window_min, machine, person
         """)
         return {"windows": [dict(row) for row in rows], "now": _utc_text(dt.datetime.now(dt.UTC))}
+    finally:
+        conn.close()
+
+
+@app.get("/api/now")
+def get_now():
+    """Return the state and rank of each quota pool."""
+    conn = db.connect()
+    try:
+        conn.execute("BEGIN")
+        windows = [dict(row) for row in conn.execute("SELECT * FROM quota_window ORDER BY machine, person")]
+        credits = [dict(row) for row in conn.execute("SELECT * FROM quota_credit ORDER BY machine, person")]
+        models = [dict(row) for row in conn.execute("SELECT * FROM model_catalog WHERE removed_at IS NULL")]
+        return advisor.advise(windows, credits, models, dt.datetime.now(dt.UTC))
     finally:
         conn.close()
 
@@ -300,6 +328,7 @@ class QuotaWindow(BaseModel):
     observed_at: QuotaTimestamp
     source: str = Field(pattern=NAME_RE.pattern)
     plan_label: str | None = Field(None, min_length=1, max_length=128)
+    status: Literal["ok", "rate-limited"] | None = None
 
 
 class QuotaCredit(BaseModel):

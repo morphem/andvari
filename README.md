@@ -65,19 +65,62 @@ Server (`andvari/server.py`):
   rows for that machine and person. Later imports start 3 days ago. The loop skips Antigravity
   when its conversations directory is absent. An Antigravity error does not block other sources.
   `GET /api/status` shows each source's cutoff and any errors from the last run.
+  The loop refreshes the public OpenCode Go catalog every 24 hours after a successful fetch.
+  On startup, it refreshes a missing catalog or one at least 20 hours old.
 - `GET /api/usage?days=7|30|all` or `?week=true`: daily rows (day, source, provider, model),
   totals and subscription value at API list price vs pro-rated list and paid plan fees.
 - `GET /api/report?…`: the same text as `andvari report`.
 - `GET /api/quota`: `{"windows": [...], "now": "<UTC timestamp>"}` from SQLite. No provider calls.
 - `GET /api/quota/events` returns `{"resets": [...], "credits": [...], "signals": [...]}` from SQLite.
   It includes resets from the last 60 days, latest reset credits, and recorded signals.
+- `GET /api/now` returns `{"generated_at": "<UTC timestamp>", "pools": [...], "ranking": [...]}`.
+  It uses the newest observation per provider, pool, and window across all machines and people.
+  Each pool includes window ages, reset times, blocking status, and the latest available reset credits.
+  OpenCode Go pools also include active model multipliers and their next change times in UTC.
+  When rules overlap for a model, the advisor uses the highest active factor.
 - `GET /api/credits`: `{"today": "<YYYY-MM-DD>", "credits": [...]}` with cumulative spend,
   remaining USD/PLN balance, and days until expiry for each active credit pool.
 - `GET /api/insights`: 5–7 ranked facts for the page intro (`andvari/insights.py`):
   headline and detail in Polish, a small figure, and a `focus` (period, grain, split, chart,
   optional day and filter) that the page applies on "Pokaż mi". Deterministic rules on the
   database, no LLM call. The cache saving is an estimate (see the module docstring).
+  Catalog insights describe changes from the last seven ledger days, including old and new monthly limits.
 - `GET /api/health`.
+
+### Quota advisor
+
+Each window includes `age_hours`, `hours_to_reset`, and its last recorded `used_pct`.
+Observations older than two hours have `stale: true`. Past reset times give `expired: true`.
+The advisor leaves weekly burn rate unknown until it has a future weekly reset.
+Weekly `elapsed_pct` measures progress through the fixed seven-day window.
+`burn_pct_per_hour` divides the unused weekly percentage points by the hours until reset.
+
+An active rolling, weekly, or billing-month window at 100% blocks its pool.
+A rolling `rate-limited` status below 100% blocks when its observation is at least as recent as the weekly observation.
+An active weekly or billing-month `rate-limited` status also blocks. The last blocking reset
+sets `blocked_until`, or the field is null if any blocking reset time is unknown.
+
+The ranking puts unblocked pools first and sorts each group by descending burn rate.
+Reset credits do not change the score: they are a reserve, not capacity that expires.
+A pool with reset credits has `safe_to_exhaust: true`. Equal scores use provider and pool order.
+Each ranking row contains `provider`, `pool`, `reason_code`, and `params` without sentence text.
+Reason codes include `blocked_5h`, `blocked_weekly`, `blocked_monthly`, `stale`, `credits_available`,
+`peak_multiplier`, `weekly_unknown`, `expires_soon` (24 hours or less), and `plenty_left`.
+
+### MCP
+
+Use the absolute path to `tools/andvari-mcp` as the command in an MCP client.
+The launcher uses `python3` and the standard library. It communicates over stdio.
+Set `ANDVARI_URL` to the Andvari base URL. The default is `http://192.168.1.10:4195`.
+The client needs access to the Andvari read API.
+
+| Tool | HTTP API | Result |
+|---|---|---|
+| `now` | `/api/now` | English summary of up to three ranked pools, followed by the full JSON response |
+| `quota` | `/api/quota` | Latest quota windows |
+| `quota_events` | `/api/quota/events` | Recent resets, reset credits, and signals |
+| `usage` | `/api/usage` | Daily usage with optional `days` (1–3660 or `all`) and `week` |
+| `insights` | `/api/insights` | Ranked insights in Polish |
 
 ### Ingest API
 
@@ -118,7 +161,8 @@ to `/data/secrets/quota_key`.
 ```
 
 The server accepts up to 10 000 windows per request. Use UTC timestamps with `Z` or `+00:00`.
-`resets_at` and `plan_label` may be null or absent. The API returns `{"accepted": N}`.
+`resets_at`, `plan_label`, and `status` may be null or absent. Use `ok` or `rate-limited` for `status`.
+The API returns `{"accepted": N}`.
 It skips older observations. Status codes: 401 invalid key, 422 invalid body, 503 no server key.
 
 The body can also include `credits` and `signals`, with up to 10 000 records per list.
@@ -132,16 +176,17 @@ The body can also include `credits` and `signals`, with up to 10 000 records per
 Run the collector in **`lab-host`**, not in the Andvari container. Copy the quota key to
 `~/.config/andvari_quota_key` with mode 600. Use `ANDVARI_QUOTA_KEY_FILE` for another path.
 The default URL is `http://192.168.1.10:4195/api/quota/ingest`. Set `ANDVARI_QUOTA_URL` to change it.
-Use HTTP only on a trusted network. The collector does not follow redirects.
+Use HTTP only on a trusted network. Quota uploads reject redirects.
 
 ```sh
 python3 -m andvari.quota_collector --once
 python3 -m andvari.quota_collector --once --google --force-google
+python3 -m andvari.quota_collector --once --opencode
 python3 -m andvari.quota_collector --watch  # in tmux
 ```
 
-Without a source option, the collector checks all three providers. Use `--codex`, `--claude`,
-or `--google` to select sources. The collector also runs as `python3 andvari/quota_collector.py`.
+Without a source option, the collector checks all four providers. Use `--codex`, `--claude`,
+`--google`, or `--opencode` to select sources. The collector also runs as `python3 andvari/quota_collector.py`.
 Watch mode checks local files every 15 seconds and sends only new observations.
 
 - **Codex:** reads the quota windows and both reset credit counts from the Codex usage API.
@@ -163,6 +208,12 @@ Watch mode checks local files every 15 seconds and sends only new observations.
 - **Google:** needs the authenticated `agy` CLI in `PATH`. It checks the latest conversation DB
   modification time before running `/usage`. A probe starts a five-minute cooldown, even on
   error. `--force-google` ignores the cooldown and modification time for one run.
+- **OpenCode Go:** reads the `opencode-go` credential from `~/.local/share/opencode/opencode.db` in read-only mode.
+  It uses the credential only for HTTPS authorization to the OpenCode Go usage endpoint.
+  The collector keeps it out of quota uploads and local state. A probe starts a five-minute cooldown.
+  The rolling, weekly, and monthly windows have `window_min` values of 300, 10080, and 43200.
+  The weekly window resets Monday at 00:00 UTC. The value 43200 labels the billing month.
+  The actual monthly window length follows the billing cycle.
 
 The directory `~/.local/share/andvari-quota` holds the last probe and upload state.
 The dashboard does not infer remaining quota after a reset. It waits for another observation.
@@ -195,6 +246,7 @@ ANDVARI_LOOP=0 uv run uvicorn andvari.server:app --port 4199   # page + API on t
     ccusage's prices.
   - `plan`: monthly list fee and optional `paid_usd_micros` with `valid_from` (see below).
   - `quota_window`: the latest observation per machine, person, provider, pool, and window length.
+    OpenCode Go reports a status separately from its used percentage.
   - `quota_observation`: accepted changes to usage or reset time for the same key.
     Reset times less than 60 seconds apart count as equal for history.
   - `quota_reset`: usage drops of at least 10 percentage points between consecutive history rows.
@@ -208,6 +260,13 @@ ANDVARI_LOOP=0 uv run uvicorn andvari.server:app --port 4199   # page + API on t
     provider, and pool.
   - `quota_signal`: first and last observation times and the latest JSON value for each machine,
     person, provider, and signal name.
+  - `model_catalog`: latest model name, release date, training flag, plan `go` monthly limit, prices,
+    and multiplier rules. The limit uses integer micro-dollars and is null for free models.
+    Prices use integer micro-dollars per million tokens. The table keeps first, last, and removal times.
+  - `model_catalog_change`: model additions, removals, limit changes, and price changes.
+    The `before` and `after` columns store JSON when a value exists.
+  - `model_catalog_fetch`: last successful fetch per provider. The first fetch creates the baseline
+    without addition events. A failed fetch leaves the catalog and change history intact.
   - `credit_pool`: credit grants with start/expiry dates, optional manual spend adjustment in
     micro-dollars, and optional PLN/USD rate in micro-PLN.
 
