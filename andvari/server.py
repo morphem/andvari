@@ -313,7 +313,7 @@ class QuotaCredit(BaseModel):
 
 class QuotaSignal(BaseModel):
     provider: str = Field(pattern=NAME_RE.pattern)
-    name: str = Field(min_length=1)
+    name: str = Field(min_length=1, max_length=128)
     value_json: str = Field(max_length=2000)
     observed_at: QuotaTimestamp
 
