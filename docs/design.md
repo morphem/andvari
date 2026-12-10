@@ -127,11 +127,34 @@ result as an estimate.
 8. **Quota history and reset markers** (owner, 2026-12-10). `quota_window` keeps only the
    latest observation, so the page cannot show when a window reset. The owner reset the
    Claude limit by hand on 2026-12-10; Andvari saw the new state (weekly 0 %) but kept no
-   record of the reset. To do:
+   record of the reset. History starts at deploy; the 2026-12-10 reset cannot be recovered.
+
+   Facts (owner and live API checks, 2026-12-10):
+   - The weekly window is fixed. A manual reset sets `used_pct` to about 0 and does not move
+     `resets_at`. The 5-hour window moves; the weekly window does not.
+   - The owner can use a manual reset at any time, also many in one week. The weekly reset
+     still comes at the fixed time.
+   - Codex: `GET https://chatgpt.com/backend-api/wham/usage` (Codex CLI token) returns
+     `rate_limit_reset_credits.available_count` (2 on 2026-12-10) and
+     `applicable_available_count` (0). The owner can reset now, so the second field does not
+     mean "usable now"; its meaning is unknown. Store both, interpret neither.
+   - Anthropic: `api/oauth/usage` has no known reset-count field. It has many code-named
+     fields that were all `null` after the reset. Anthropic gave a reset in the subscription,
+     and a weekly reset for Fable only (owner's memory). Record which unknown top-level
+     fields become non-null, so the next offer shows the field.
+   - Google Antigravity: `agy /usage` has no reset count. Google also reset quotas for all
+     users; weekly windows stay fixed. Observe only.
+
+   To do:
    - Add a history table (for example `quota_observation`) next to `quota_window`. Append
      each accepted observation; keep `quota_window` as the latest-value view.
-   - Detect a reset: `used_pct` drops sharply, or `resets_at` moves forward before the old
-     reset time (this also catches a manual reset).
+   - Detect a reset per window: `used_pct` drops sharply. Before `resets_at` = `manual`;
+     at or after `resets_at` = `natural`. For Codex, a drop of `available_count` confirms a
+     manual reset.
+   - Store reset-credit counts per provider and pool.
    - Show reset markers on the daily chart, and optionally a "% of weekly limit" line next to
      the cost at API list price.
-   - History starts at deploy. The 2026-12-10 reset cannot be recovered.
+9. **"Now" advisor** (owner, 2026-12-10). At the top of the page: the current state of every
+   limit (5-hour, weekly, reset credits, credit pools) and a ranked "use this first" list for
+   the current hour. Also watch the OpenCode Go model list for new models and quota changes.
+   Design is open.
