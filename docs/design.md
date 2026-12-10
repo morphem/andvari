@@ -133,10 +133,14 @@ result as an estimate.
    record of the reset. History starts at deploy; the 2026-12-10 reset cannot be recovered.
 
    Facts (owner and live API checks, 2026-12-10):
-   - The weekly window is fixed. A manual reset sets `used_pct` to about 0 and does not move
-     `resets_at`. The 5-hour window moves; the weekly window does not.
-   - The owner can use a manual reset at any time, also many in one week. The weekly reset
-     still comes at the fixed time.
+   - Claude: the weekly window is fixed. A manual reset sets `used_pct` to about 0 and does
+     not move `resets_at`.
+   - Codex is different (live check, 2026-12-11 00:28 Warsaw): a manual reset set both
+     windows to about 0, started a new 5-hour window, and moved the weekly `resets_at` to
+     7 days after the reset. `available_count` went from 2 to 1; `applicable_available_count`
+     stayed 0. Andvari recorded two `manual` resets with `credit_used = 1`.
+   - Detection therefore uses the drop of `used_pct` only, never a move of `resets_at`.
+   - The owner can use a manual reset at any time, also many in one week.
    - Codex: `GET https://chatgpt.com/backend-api/wham/usage` (Codex CLI token) returns
      `rate_limit_reset_credits.available_count` (2 on 2026-12-10) and
      `applicable_available_count` (0). The owner can reset now, so the second field does not
