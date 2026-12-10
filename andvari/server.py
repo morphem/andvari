@@ -11,13 +11,14 @@ import logging
 import os
 import re
 import threading
+import uuid
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import AfterValidator, BaseModel, Field, ValidationError, field_validator, model_validator
 
@@ -336,6 +337,8 @@ def _grant_expiry(value: str) -> str:
 GrantExpiry = Annotated[str, AfterValidator(_grant_expiry)]
 GrantKind = Literal["full", "weekly", "5h"]
 GrantId = Annotated[str, Field(min_length=1, max_length=128)]
+QuotaName = Annotated[str, Field(pattern=NAME_RE.pattern)]
+MANUAL_GRANT_TITLES = {"full": "Full reset", "weekly": "Weekly reset", "5h": "5-hour reset"}
 
 
 class CodexGrant(BaseModel):
@@ -409,6 +412,25 @@ class QuotaBody(BaseModel):
         return self
 
 
+class ManualGrantScope(BaseModel):
+    machine: QuotaName = "lab-host"
+    person: QuotaName = "owner"
+
+
+class ManualGrantAdd(ManualGrantScope):
+    action: Literal["add"]
+    provider: Literal["anthropic"]
+    pool: QuotaName
+    kind: GrantKind
+    model: QuotaName | None = None
+    expires_at: GrantExpiry
+
+
+class ManualGrantUpdate(ManualGrantScope):
+    action: Literal["used", "remove"]
+    grant_id: GrantId
+
+
 def _require_quota_key(x_quota_key: str | None = Header(None), x_api_key: str | None = Header(None)):
     path = Path(os.environ.get("ANDVARI_QUOTA_KEY_FILE", "/data/secrets/quota_key"))
     try:
@@ -443,6 +465,53 @@ def ingest_quota(body: QuotaBody = Depends(_quota_body)):
                                        (grant.row() for grant in body.grants or []),
                                        body.grants_observed_at)
         return {"accepted": accepted}
+    finally:
+        conn.close()
+
+
+@app.get("/api/quota/grants", dependencies=[Depends(_require_quota_key)])
+def list_grants(machine: Annotated[str, Query(pattern=NAME_RE.pattern)] = "lab-host",
+                person: Annotated[str, Query(pattern=NAME_RE.pattern)] = "owner"):
+    conn = db.connect()
+    try:
+        rows = conn.execute("""
+            SELECT * FROM reset_grant WHERE machine = ? AND person = ?
+            ORDER BY expires_at, provider, grant_id
+            """, (machine, person))
+        return {"grants": [dict(row) for row in rows]}
+    finally:
+        conn.close()
+
+
+@app.post("/api/quota/grants", dependencies=[Depends(_require_quota_key)])
+def change_grant(body: Annotated[ManualGrantAdd | ManualGrantUpdate, Body(discriminator="action")]):
+    conn = db.connect()
+    try:
+        with WRITE_LOCK, conn:
+            now = _utc_text(dt.datetime.now(dt.UTC))
+            if isinstance(body, ManualGrantAdd):
+                row = body.model_dump(exclude={"action"})
+                row.update(grant_id=f"manual-{uuid.uuid4()}", status="available", source="manual",
+                           title=MANUAL_GRANT_TITLES[body.kind], granted_at=now, observed_at=now,
+                           redeemed_at=None, expires_precision="date" if len(body.expires_at) == 10 else "datetime")
+                db.save_grant(conn, row)
+                return {"grant_id": row["grant_id"], "status": row["status"]}
+
+            key = body.model_dump(exclude={"action"})
+            scope = "machine = :machine AND person = :person AND grant_id = :grant_id AND source = 'manual'"
+            if body.action == "remove":
+                cursor = conn.execute("DELETE FROM reset_grant WHERE " + scope, key)
+                status = "removed"
+            else:
+                cursor = conn.execute("""
+                    UPDATE reset_grant SET status = 'redeemed',
+                        observed_at = CASE WHEN redeemed_at IS NULL THEN :now ELSE observed_at END,
+                        redeemed_at = coalesce(redeemed_at, :now)
+                    WHERE """ + scope, {**key, "now": now})
+                status = "redeemed"
+            if not cursor.rowcount:
+                raise HTTPException(404, "Manual grant not found.")
+            return {"grant_id": body.grant_id, "status": status}
     finally:
         conn.close()
 

@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from andvari import db, server
+from andvari import cli, db, server
 from andvari import quota_collector as collector
 
 KEY = "quota-test-key"
@@ -467,6 +467,58 @@ def test_grant_snapshots_mark_missing_once_and_ignore_older_lists(client):
     assert [(row["grant_id"], row["status"], row["redeemed_at"]) for row in rows] == [
         ("one", "redeemed", t2), ("two", "redeemed", OBSERVED)]
     assert all(row["expires_precision"] == "date" and row["source"] == "api" for row in rows)
+
+
+def test_manual_grants_cli_uses_server_and_warsaw_expiry(client, monkeypatch, capsys):
+    base = "http://andvari.test:4195"
+    monkeypatch.setenv("ANDVARI_QUOTA_URL", base)
+    monkeypatch.setenv("ANDVARI_MACHINE", "lab-host")
+    monkeypatch.setenv("ANDVARI_PERSON", "owner")
+
+    def request(url, key, payload):
+        assert url.startswith(base + "/api/quota/grants") and key == KEY
+        path = url.removeprefix(base)
+        response = client.get(path, headers=HEADERS) if payload is None else client.post(
+            path, headers=HEADERS, json=payload)
+        assert response.status_code == 200, response.text
+        return BytesIO(response.content)
+
+    monkeypatch.setattr(cli, "quota_request", request)
+    args = ["grant", "add", "--provider", "anthropic", "--pool", "claude",
+            "--kind", "weekly", "--model", "fable", "--expires"]
+    cli.main([*args, "2026-12-23T23:00"])
+    timed_id, status = capsys.readouterr().out.split()
+    assert status == "available"
+    monkeypatch.setenv("ANDVARI_QUOTA_URL", base + "/api/quota/ingest")
+    cli.main([*args, "2026-12-24"])
+    date_id, _ = capsys.readouterr().out.split()
+    cli.main(["grant", "list"])
+    listing = capsys.readouterr().out
+    assert f"{timed_id}  anthropic/claude  weekly  fable  available  2026-12-23T22:00:00.000000Z" in listing
+    assert f"{date_id}  anthropic/claude  weekly  fable  available  2026-12-24  manual" in listing
+    cli.main(["grant", "used", timed_id])
+    assert capsys.readouterr().out.strip() == f"{timed_id} redeemed"
+    cli.main(["grant", "remove", date_id])
+    assert capsys.readouterr().out.strip() == f"{date_id} removed"
+    row, = client.get("/api/quota/grants", headers=HEADERS).json()["grants"]
+    assert row["grant_id"] == timed_id and row["status"] == "redeemed"
+    assert row["model"] == "fable" and row["expires_precision"] == "datetime"
+    assert row["redeemed_at"]
+
+
+def test_grant_management_requires_quota_key_and_only_updates_manual_grants(client):
+    path = "/api/quota/grants"
+    action = {"action": "remove", "grant_id": "api-grant"}
+    assert client.get(path).status_code == 401
+    assert client.post(path, json=action).status_code == 401
+    grant = {"grant_id": "api-grant", "kind": "full", "title": "Full reset",
+             "status": "available", "expires_at": "2026-12-26"}
+    assert client.post("/api/quota/ingest", headers=HEADERS,
+                       json=body(grants=[grant], grants_observed_at=OBSERVED)).status_code == 200
+    assert client.post(path, headers=HEADERS, json=action).status_code == 404
+    assert client.post(path, headers=HEADERS, json={**action, "action": "used"}).status_code == 404
+    row, = client.get(path, headers=HEADERS).json()["grants"]
+    assert row["status"] == "available" and row["source"] == "api"
 
 
 @pytest.fixture

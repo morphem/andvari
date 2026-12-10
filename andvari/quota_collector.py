@@ -14,6 +14,7 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from contextlib import closing
 from pathlib import Path
@@ -394,13 +395,29 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def _post(url: str, key: str, body: dict) -> None:
+    with quota_request(url, key, body):
+        pass
+
+
+def quota_request(url: str, key: str, body: dict | None = None):
     request = urllib.request.Request(
-        url, data=json.dumps(body).encode(), method="POST",
+        url, data=json.dumps(body).encode() if body is not None else None,
         headers={"Content-Type": "application/json", "X-Quota-Key": key},
     )
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
-    with opener.open(request, timeout=2):
-        pass
+    return opener.open(request, timeout=2)
+
+
+def quota_url() -> str:
+    url = os.environ.get("ANDVARI_QUOTA_URL") or DEFAULT_URL
+    if urllib.parse.urlsplit(url).path in ("", "/"):
+        return url.rstrip("/") + "/api/quota/ingest"
+    return url
+
+
+def quota_key_path(home: Path) -> Path:
+    return Path(os.environ.get("ANDVARI_QUOTA_KEY_FILE")
+                or home / ".config/andvari_quota_key").expanduser()
 
 
 class Collector:
@@ -419,9 +436,8 @@ class Collector:
         self.codex_grant_snapshot: dict = {}
         self.opencode_api_at = float("-inf")
         self.opencode_api_windows: list[dict] = []
-        self.url = os.environ.get("ANDVARI_QUOTA_URL") or DEFAULT_URL
-        self.key_path = Path(os.environ.get("ANDVARI_QUOTA_KEY_FILE")
-                             or home / ".config/andvari_quota_key").expanduser()
+        self.url = quota_url()
+        self.key_path = quota_key_path(home)
         self.machine = os.environ.get("ANDVARI_MACHINE", "lab-host")
         self.person = os.environ.get("ANDVARI_PERSON", "owner")
 
