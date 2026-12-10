@@ -132,6 +132,36 @@ CREATE TABLE IF NOT EXISTS quota_signal (
     PRIMARY KEY (machine, person, provider, name)
 );
 
+CREATE TABLE IF NOT EXISTS model_catalog (
+    provider                   TEXT    NOT NULL,
+    model                      TEXT    NOT NULL,
+    name                       TEXT    NOT NULL,
+    release_date               TEXT,
+    monthly_usage_usd_micros   INTEGER,
+    training                   INTEGER NOT NULL,
+    input_price_usd_micros     INTEGER NOT NULL,
+    output_price_usd_micros    INTEGER NOT NULL,
+    multipliers_json           TEXT    NOT NULL,
+    first_seen                 TEXT    NOT NULL,
+    last_seen                  TEXT    NOT NULL,
+    removed_at                 TEXT,
+    PRIMARY KEY (provider, model)
+);
+
+CREATE TABLE IF NOT EXISTS model_catalog_fetch (
+    provider   TEXT PRIMARY KEY,
+    fetched_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS model_catalog_change (
+    seen_at TEXT NOT NULL,
+    model   TEXT NOT NULL,
+    kind    TEXT NOT NULL CHECK (kind IN ('added', 'removed', 'limit_changed', 'price_changed')),
+    before  TEXT,
+    after   TEXT
+);
+CREATE INDEX IF NOT EXISTS model_catalog_change_seen_at ON model_catalog_change (seen_at);
+
 -- Credit pools (for example Google Cloud Free Trial): amounts in integer micro-dollars.
 -- adjustment_usd_micros shifts spent credit for spend outside usage_daily (positive = more spent).
 CREATE TABLE IF NOT EXISTS credit_pool (

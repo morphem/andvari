@@ -21,7 +21,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import AfterValidator, BaseModel, Field, ValidationError, field_validator
 
-from . import db, ingest, insights, queries, report
+from . import db, ingest, insights, model_catalog, queries, report
 
 log = logging.getLogger("andvari")
 WEB_DIR = Path(os.environ.get("ANDVARI_WEB_DIR") or Path(__file__).parent.parent / "web")
@@ -99,8 +99,22 @@ def run_space(space: Space) -> None:
         conn.close()
 
 
+def refresh_catalog(startup: bool) -> None:
+    try:
+        conn = db.connect()
+        try:
+            model_catalog.refresh(conn, dt.datetime.now(dt.UTC), startup=startup)
+        finally:
+            conn.close()
+    except Exception:
+        log.exception("OpenCode Go catalog update failed")
+
+
 async def hourly_loop() -> None:
+    startup = True
     while True:
+        await asyncio.to_thread(refresh_catalog, startup)
+        startup = False
         for space in spaces():
             await asyncio.to_thread(run_space, space)
         log.info("hourly loop: next run in %ss", INTERVAL_S)
