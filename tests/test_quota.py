@@ -234,6 +234,23 @@ def test_opencode_quota_ingest_preserves_status_and_percent(client):
     assert (stored["status"], stored["used_pct"]) == ("rate-limited", 9)
 
 
+def test_now_endpoint_reads_latest_windows_across_machines_and_people(client):
+    assert client.get("/api/now").json()["ranking"] == []
+    now = dt.datetime.now(dt.UTC)
+    weekly = window(window_min=10080, used_pct=25, observed_at=now.isoformat(),
+                    resets_at=(now + dt.timedelta(hours=80)).isoformat())
+    older = weekly | {"used_pct": 90, "observed_at": (now - dt.timedelta(minutes=1)).isoformat()}
+    assert client.post("/api/quota/ingest", headers=HEADERS, json=body(older)).status_code == 200
+    assert client.post("/api/quota/ingest", headers=HEADERS,
+                       json=body(weekly, machine="mini-pc", person="other")).status_code == 200
+    result = client.get("/api/now").json()
+    pool, = result["pools"]
+    assert (pool["provider"], pool["pool"]) == ("openai", "codex")
+    assert pool["windows"][0]["used_pct"] == 25
+    assert pool["burn_pct_per_hour"] == pytest.approx(75 / 80, rel=1e-3)
+    assert result["ranking"][0]["reason_code"] == "plenty_left"
+
+
 def test_quota_events_accepts_old_collectors_and_matches_credits_to_manual_resets(client):
     start = dt.datetime.now(dt.UTC) - dt.timedelta(hours=1)
 

@@ -21,7 +21,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import AfterValidator, BaseModel, Field, ValidationError, field_validator
 
-from . import db, ingest, insights, model_catalog, queries, report
+from . import advisor, db, ingest, insights, model_catalog, queries, report
 
 log = logging.getLogger("andvari")
 WEB_DIR = Path(os.environ.get("ANDVARI_WEB_DIR") or Path(__file__).parent.parent / "web")
@@ -186,6 +186,20 @@ def get_quota():
                      provider, pool, window_min, machine, person
         """)
         return {"windows": [dict(row) for row in rows], "now": _utc_text(dt.datetime.now(dt.UTC))}
+    finally:
+        conn.close()
+
+
+@app.get("/api/now")
+def get_now():
+    """Return the state and rank of each quota pool."""
+    conn = db.connect()
+    try:
+        conn.execute("BEGIN")
+        windows = [dict(row) for row in conn.execute("SELECT * FROM quota_window ORDER BY machine, person")]
+        credits = [dict(row) for row in conn.execute("SELECT * FROM quota_credit ORDER BY machine, person")]
+        models = [dict(row) for row in conn.execute("SELECT * FROM model_catalog WHERE removed_at IS NULL")]
+        return advisor.advise(windows, credits, models, dt.datetime.now(dt.UTC))
     finally:
         conn.close()
 
