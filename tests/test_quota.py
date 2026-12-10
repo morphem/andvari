@@ -427,6 +427,7 @@ def opencode_db(tmp_path):
 def test_read_opencode_go(opencode_db, monkeypatch):
     def open_usage(request, timeout):
         assert request.full_url == collector.OPENCODE_USAGE_URL
+        assert request.get_header("User-agent") == "Andvari"
         assert request.unredirected_hdrs["Authorization"] == "Bearer fake-go-key"
         assert "Authorization" not in request.headers
         assert timeout == 15

@@ -76,7 +76,7 @@ def test_stdio_handshake_and_http_tools(fake_api, tmp_path):
     assert ping == {}
     assert {t["name"] for t in listing["tools"]} == {"now", "quota", "quota_events", "usage", "insights"}
     assert all(t["annotations"]["readOnlyHint"] for t in listing["tools"])
-    assert now["content"][0]["text"] == "openai/codex — Reset credits available: 2."
+    assert now["content"][0]["text"] == "openai/codex. 2 reset credits are available."
     assert json.loads(now["content"][1]["text"]) == NOW_PAYLOAD
     assert json.loads(usage["content"][0]["text"]) == {"path": "/api/usage"}
     assert json.loads(quota["content"][0]["text"]) == {"path": "/api/quota"}
@@ -92,3 +92,4 @@ def test_mcp_defaults_and_invalid_arguments():
     assert initialized["result"]["protocolVersion"] == mcp_server.FALLBACK_PROTOCOL
     result = mcp_server.handle(rpc("tools/call", 2, name="usage", arguments={"week": "false"}))
     assert result["error"]["code"] == -32602
+    assert mcp_server.handle(rpc("ping", float("nan")))["error"]["code"] == -32600

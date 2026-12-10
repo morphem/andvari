@@ -243,7 +243,9 @@ def read_opencode_go(db_path: Path, now: dt.datetime) -> list[dict]:
         key = _object(json.loads(row[0])).get("key") if row else None
         if not isinstance(key, str) or not key or not key.isascii() or not key.isprintable():
             return []
-        request = urllib.request.Request(OPENCODE_USAGE_URL, headers={"Accept": "application/json"})
+        request = urllib.request.Request(OPENCODE_USAGE_URL, headers={
+            "Accept": "application/json", "User-Agent": "Andvari",
+        })
         request.add_unredirected_header("Authorization", f"Bearer {key}")
         with urllib.request.urlopen(request, timeout=15) as response:
             usage = _object(_object(json.load(response)).get("usage"))

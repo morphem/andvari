@@ -47,7 +47,8 @@ def _summary(data: dict) -> str:
             text = f"The {blocks[code]} window blocks use"
             text += f" until {until}." if until else ". The reset time is unknown."
         elif code == "credits_available":
-            text = f"Reset credits available: {params['credits_available']}."
+            count = params["credits_available"]
+            text = "One reset credit is available." if count == 1 else f"{count} reset credits are available."
         elif code == "peak_multiplier":
             count = len(params["peak_models"])
             text = f"Peak cost applies to {count} of the models."
@@ -55,7 +56,7 @@ def _summary(data: dict) -> str:
             text = f"The weekly window resets in {params['weekly_hours_to_reset']:.2f} hours."
         else:
             text = reasons.get(code, "See the quota data for details.")
-        lines.append(f"{row['provider']}/{row['pool']} — {text}")
+        lines.append(f"{row['provider']}/{row['pool']}. {text}")
     return "\n".join(lines)
 
 
@@ -114,6 +115,8 @@ def handle(msg) -> dict | None:
     if "id" not in msg:
         return None
     method, mid = msg["method"], msg["id"]
+    if type(mid) not in (int, str):
+        return _error(None, -32600, "Use an integer or string request ID.")
     params = msg.get("params", {})
     if not isinstance(params, dict):
         return _error(mid, -32602, "Use an object for the request parameters.")

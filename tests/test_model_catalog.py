@@ -23,9 +23,11 @@ def feed(monkeypatch):
     data = {"data": []}
     calls = []
 
-    def open_catalog(url, timeout):
-        assert url == catalog.CATALOG_URL
-        calls.append(url)
+    def open_catalog(request, timeout):
+        assert request.full_url == catalog.CATALOG_URL
+        assert request.get_header("User-agent") == "Andvari"
+        assert request.get_header("Authorization") is None
+        calls.append(request.full_url)
         return BytesIO(json.dumps(data).encode())
 
     monkeypatch.setattr(catalog.urllib.request, "urlopen", open_catalog)
@@ -70,9 +72,9 @@ def test_catalog_changes_and_insight_without_usage(feed):
     assert dt.datetime.fromisoformat(removed["last_seen"]) == NOW
     assert dt.datetime.fromisoformat(removed["removed_at"]) == later
     insight, = insights.insights(conn, later.date())
-    assert "Nowy model: NEW." in insight["detail"]
-    assert "Wzrost limitu: UP, 100 USD → 120,5 USD." in insight["detail"]
-    assert "Spadek limitu: DOWN, 100 USD → 75 USD." in insight["detail"]
+    assert "Model NEW dołączył do katalogu." in insight["detail"]
+    assert "Limit modelu UP wzrósł (100 USD → 120,5 USD)." in insight["detail"]
+    assert "Limit modelu DOWN spadł (100 USD → 75 USD)." in insight["detail"]
     assert insights.insights(conn, later.date() + dt.timedelta(days=7)) == []
 
     data["data"].append(model("removed"))

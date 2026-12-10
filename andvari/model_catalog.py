@@ -71,7 +71,10 @@ def refresh(conn: sqlite3.Connection, now: dt.datetime, *, startup: bool = False
     if not _due(conn, now, interval):
         return False
     try:
-        with urllib.request.urlopen(CATALOG_URL, timeout=CATALOG_TIMEOUT_S) as response:
+        request = urllib.request.Request(CATALOG_URL, headers={
+            "Accept": "application/json", "User-Agent": "Andvari",
+        })
+        with urllib.request.urlopen(request, timeout=CATALOG_TIMEOUT_S) as response:
             models = _parse(json.load(response))
     except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError,
             DecimalException, http.client.HTTPException):

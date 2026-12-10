@@ -557,17 +557,17 @@ def catalog_changes(conn: sqlite3.Connection, today: dt.date):
     for row in changes:
         name, kind = row["name"], row["kind"]
         if kind == "added":
-            details.append(f"Nowy model: {name}.")
+            details.append(f"Model {name} dołączył do katalogu.")
         elif kind == "removed":
-            details.append(f"Usunięty model: {name}.")
+            details.append(f"Model {name} zniknął z katalogu.")
         elif kind == "price_changed":
-            details.append(f"Zmiana ceny: {name}.")
+            details.append(f"Zmieniła się cena modelu {name}.")
         else:
             before, after = json.loads(row["before"]), json.loads(row["after"])
-            label = "Zmiana limitu"
+            action = "zmienił się"
             if before is not None and after is not None:
-                label = "Wzrost limitu" if after > before else "Spadek limitu"
-            details.append(f"{label}: {name}, {_catalog_limit(before)} → {_catalog_limit(after)}.")
+                action = "wzrósł" if after > before else "spadł"
+            details.append(f"Limit modelu {name} {action} ({_catalog_limit(before)} → {_catalog_limit(after)}).")
     return _insight("opencode_go_catalog", 85, "Zmiany w katalogu OpenCode Go", " ".join(details),
                     {"value": str(len(changes))}, {"period": "7", "chart": "cost",
                                                    "filter": {"provider": CATALOG_PROVIDER}})
