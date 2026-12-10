@@ -124,3 +124,14 @@ result as an estimate.
 6. **Prices:** fill `price` for models ccusage cannot price; optionally a per-event table
    (`usage_event`, unique source key) if per-project or per-session splits are needed.
 7. Quota collection from other machines (including a second mini PC).
+8. **Quota history and reset markers** (owner, 2026-12-10). `quota_window` keeps only the
+   latest observation, so the page cannot show when a window reset. The owner reset the
+   Claude limit by hand on 2026-12-10; Andvari saw the new state (weekly 0 %) but kept no
+   record of the reset. To do:
+   - Add a history table (for example `quota_observation`) next to `quota_window`. Append
+     each accepted observation; keep `quota_window` as the latest-value view.
+   - Detect a reset: `used_pct` drops sharply, or `resets_at` moves forward before the old
+     reset time (this also catches a manual reset).
+   - Show reset markers on the daily chart, and optionally a "% of weekly limit" line next to
+     the cost at API list price.
+   - History starts at deploy. The 2026-12-10 reset cannot be recovered.
