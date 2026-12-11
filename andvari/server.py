@@ -200,7 +200,8 @@ def get_now():
         windows = [dict(row) for row in conn.execute("SELECT * FROM quota_window ORDER BY machine, person")]
         credits = [dict(row) for row in conn.execute("SELECT * FROM quota_credit ORDER BY machine, person")]
         models = [dict(row) for row in conn.execute("SELECT * FROM model_catalog WHERE removed_at IS NULL")]
-        return advisor.advise(windows, credits, models, dt.datetime.now(dt.UTC))
+        grants = [dict(row) for row in conn.execute("SELECT * FROM reset_grant ORDER BY machine, person")]
+        return advisor.advise(windows, credits, models, dt.datetime.now(dt.UTC), grants)
     finally:
         conn.close()
 

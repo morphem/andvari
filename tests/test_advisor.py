@@ -30,6 +30,72 @@ def model(ident="model", *, removed_at=None, rules=None):
             "removed_at": removed_at, "multipliers_json": json.dumps(rules)}
 
 
+def grant(grant_id="codex", **overrides):
+    return {"machine": "lab-host", "person": "owner", "provider": "openai", "pool": "codex",
+            "grant_id": grant_id, "kind": "full", "model": None, "title": "Full reset",
+            "status": "available", "granted_at": "2026-11-26T05:11:36Z",
+            "expires_at": "2026-12-26T05:11:36Z", "expires_precision": "datetime",
+            "redeemed_at": None, "source": "api", "observed_at": NOW.isoformat(), **overrides}
+
+
+def test_codex_reset_value_moves_the_window_from_december_12_to_18_in_warsaw():
+    now = dt.datetime.fromisoformat("2026-12-10T23:27:00Z")
+    weekly = window("openai", "codex", 94, status="rate-limited") | {
+        "observed_at": now.isoformat(), "resets_at": "2026-12-12T08:37:00Z"}
+    result = advisor.advise([weekly], [], [], now, [grant()])
+    pool, = result["pools"]
+    value = pool["reset_value"]
+    assert value["kind"] == "restart"
+    assert round(value["saves_hours"]) == 33 and value["lost_pct"] == 6
+    before = dt.datetime.fromisoformat(value["next_reset_before"]).astimezone(advisor.WARSAW)
+    after = dt.datetime.fromisoformat(value["next_reset_after"]).astimezone(advisor.WARSAW)
+    assert before.strftime("%d.%m %H:%M") == "12.12 09:37"
+    assert after.strftime("%d.%m %H:%M") == "18.12 00:27"
+    assert result["ranking"][0]["reason_code"] == "blocked_weekly"
+    plan, = pool["reset_grants"]
+    assert plan["days_left"] == 15 and plan["advice_code"] == "use_when_blocked_early"
+    assert plan["scheduled_weekly_resets"] == [
+        "2026-12-12T08:37:00.000000Z", "2026-12-19T08:37:00.000000Z"]
+    assert plan["planned_after"] == plan["scheduled_weekly_resets"][0]
+
+
+def test_claude_reset_keeps_the_weekly_boundary_and_is_worth_it_at_a_block():
+    weekly = window("anthropic", "claude", 94, reset_in=48, status="rate-limited")
+    manual = grant("claude", provider="anthropic", pool="claude", source="manual",
+                   kind="weekly", expires_precision="date", expires_at="2026-12-23")
+    result = advisor.advise([weekly], [], [], NOW, [manual])
+    pool, = result["pools"]
+    assert pool["reset_value"] == {"kind": "keep", "regains_pct": 94, "usable_until": weekly["resets_at"]}
+    assert result["ranking"][0]["reason_code"] == "reset_worth_it"
+    plan, = pool["reset_grants"]
+    assert plan["expires_at"] == "2026-12-22T23:00:00.000000Z"
+    assert plan["expiry_assumption"] == "start_of_day_europe_warsaw"
+    assert plan["planned_cycle_ends_at"] == "2026-12-12T02:30:00.000000Z"
+
+    scoped = {**manual, "model": "fable"}
+    result = advisor.advise([weekly], [], [], NOW, [scoped])
+    assert result["pools"][0]["reset_value"] is None
+    assert result["pools"][0]["reset_grants"][0]["model"] == "fable"
+    assert result["ranking"][0]["reason_code"] == "blocked_weekly"
+
+
+def test_plan_prioritizes_expiry_and_assigns_each_cycle_once():
+    short = grant("next-block", expires_at="2026-12-11T03:00:00Z")
+    urgent = grant("urgent", expires_at="2026-12-11T02:30:00Z")
+    future = grant("future", expires_at="2026-12-17T02:30:00Z")
+    expired = grant("expired", expires_at=NOW.isoformat())
+    redeemed = grant("used", status="redeemed")
+    weekly = window("openai", "codex", 100, reset_in=33)
+    pool, = advisor.advise([weekly], [], [], NOW, [short, future, urgent, expired, redeemed])["pools"]
+    first, second, third = pool["reset_grants"]
+    assert first["grant_id"] == "urgent" and first["advice_code"] == "use_now_or_lose"
+    assert second["grant_id"] == "next-block" and second["advice_code"] == "use_at_next_block"
+    assert second["cycle_conflict"] and second["planned_cycle_ends_at"] is None
+    assert third["advice_code"] == "use_when_blocked_early"
+    assert first["planned_cycle_ends_at"] == third["planned_after"]
+    assert first["planned_cycle_ends_at"] != third["planned_cycle_ends_at"]
+
+
 def test_rank_uses_newest_windows_and_does_not_count_reset_credits_as_room():
     windows = [window("openai", "codex", 90), window("openai", "codex", 1, age=1),
                window("anthropic", "claude", 60), window("google", "gemini", 20, reset_in=20, age=3),

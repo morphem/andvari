@@ -16,7 +16,7 @@ HTTP_TIMEOUT_S = 30
 SUMMARY_LIMIT = 3
 
 ENDPOINTS = {
-    "now": ("/api/now", "Get the current quota state and a ranked summary in English."),
+    "now": ("/api/now", "Get quota rankings, reset values, and grant plans in English."),
     "quota": ("/api/quota", "Get the latest quota windows for each machine and person."),
     "quota_events": ("/api/quota/events", "Get recent quota resets, reset credits, and signals."),
     "usage": ("/api/usage", "Get daily usage, totals, and subscription value."),
@@ -38,6 +38,7 @@ def _summary(data: dict) -> str:
         return "No quota observations are available."
     lines = []
     reasons = {"stale": "The quota data is more than two hours old.",
+               "reset_worth_it": "A reset grant can restore access now.",
                "weekly_unknown": "The time of the next weekly reset is unknown."}
     blocks = {"blocked_5h": "5-hour", "blocked_weekly": "weekly", "blocked_monthly": "monthly"}
     for row in ranking[:SUMMARY_LIMIT]:
@@ -57,6 +58,30 @@ def _summary(data: dict) -> str:
         else:
             text = reasons.get(code, "See the quota data for details.")
         lines.append(f"{row['provider']}/{row['pool']}. {text}")
+    advice = {"use_when_blocked_early": "Use at a block with at least 48 hours until the weekly reset.",
+              "use_at_next_block": "Use at the next block.",
+              "use_now_or_lose": "Use before the grant expires."}
+    for pool in data.get("pools", []):
+        grants = pool.get("reset_grants", [])
+        if not grants:
+            continue
+        prefix = f"{pool['provider']}/{pool['pool']}"
+        value = pool.get("reset_value")
+        if value and value["kind"] == "restart":
+            lines.append(f"{prefix}. A reset saves {value['saves_hours']:.2f} hours of waiting.")
+            lines.append(f"The weekly reset moves from {value['next_reset_before']} to {value['next_reset_after']}.")
+        elif value and value["kind"] == "keep":
+            lines.append(f"{prefix}. A reset restores {value['regains_pct']:g}% until {value['usable_until']}.")
+        for grant in grants:
+            model = f" ({grant['model']})" if grant["model"] else ""
+            cutoff = " The cutoff is the start of the day in Warsaw." if grant["expiry_assumption"] else ""
+            lines.append(f"{prefix}. {grant['title']}{model} expires at {grant['expires_at']}.{cutoff}")
+            if grant["cycle_conflict"]:
+                lines.append("The plan has no free weekly cycle before expiry.")
+            else:
+                if grant["planned_after"]:
+                    lines.append(f"The planned weekly cycle starts at {grant['planned_after']}.")
+                lines.append(advice[grant["advice_code"]])
     return "\n".join(lines)
 
 

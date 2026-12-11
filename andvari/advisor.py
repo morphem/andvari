@@ -2,7 +2,9 @@
 
 import datetime as dt
 import json
+from zoneinfo import ZoneInfo
 
+from .mapping import RESET_BEHAVIOUR
 from .model_catalog import PROVIDER as OPENCODE_GO
 
 FULL_PCT = 100
@@ -13,6 +15,9 @@ WEEKLY_DURATION = dt.timedelta(minutes=WEEKLY_MIN)
 HOUR = dt.timedelta(hours=1)
 STALE_AFTER_HOURS = 2
 EXPIRES_SOON_HOURS = 24
+MIN_SAVED_HOURS = 48
+GRANT_URGENT_HOURS = 24
+WARSAW = ZoneInfo("Europe/Warsaw")
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 BASE_FACTOR = 1
 BLOCK_REASONS = {ROLLING_MIN: "blocked_5h", WEEKLY_MIN: "blocked_weekly", MONTHLY_MIN: "blocked_monthly"}
@@ -133,7 +138,77 @@ def _blocked_windows(windows: dict) -> list[dict]:
                   reverse=True)
 
 
-def _pool(provider, pool, windows, credit, multipliers, now):
+def _grant_expiry(grant: dict) -> dt.datetime:
+    if grant["expires_precision"] == "date":
+        day = dt.date.fromisoformat(grant["expires_at"])
+        return dt.datetime.combine(day, dt.time(), WARSAW).astimezone(dt.UTC)
+    return dt.datetime.fromisoformat(grant["expires_at"]).astimezone(dt.UTC)
+
+
+def _covers(grant: dict, minutes: int) -> bool:
+    if grant["model"] is not None:
+        return False
+    kinds = {ROLLING_MIN: ("full", "5h"), WEEKLY_MIN: ("full", "weekly")}
+    return grant["kind"] in kinds.get(minutes, ())
+
+
+def reset_value(kind, weekly, grants, now: dt.datetime) -> dict | None:
+    """Estimate the effect of a pool-wide weekly reset now."""
+    if not weekly or not weekly["hours_to_reset"] or not any(_covers(g, WEEKLY_MIN) for g in grants):
+        return None
+    if kind == "restart":
+        return {"kind": kind, "saves_hours": weekly["hours_to_reset"],
+                "next_reset_after": _utc_text(now + WEEKLY_DURATION),
+                "next_reset_before": weekly["resets_at"], "lost_pct": FULL_PCT - weekly["used_pct"]}
+    if kind == "keep":
+        return {"kind": kind, "regains_pct": weekly["used_pct"], "usable_until": weekly["resets_at"]}
+    return None
+
+
+def reset_plan(grants, schedule_kind, resets_at, now: dt.datetime) -> list[dict]:
+    """Assign available grants to weekly cycles in expiry order."""
+    next_reset = dt.datetime.fromisoformat(resets_at) if resets_at else None
+    if next_reset is not None and next_reset <= now:
+        if schedule_kind == "fixed":
+            next_reset += ((now - next_reset) // WEEKLY_DURATION + 1) * WEEKLY_DURATION
+        else:
+            next_reset = None
+
+    ordered = sorted(((_grant_expiry(grant), grant) for grant in grants),
+                     key=lambda item: (item[0], item[1]["grant_id"]))
+    used_cycles = set()
+    plan = []
+    for expiry, grant in ordered:
+        remaining = expiry - now
+        urgent = remaining <= GRANT_URGENT_HOURS * HOUR
+        cycles, scheduled = [], []
+        if next_reset is not None:
+            start, end = now, next_reset
+            while start < expiry:
+                if end < expiry:
+                    scheduled.append(_utc_text(end))
+                if end not in used_cycles:
+                    cycles.append((start, end))
+                if end >= expiry:
+                    break
+                start, end = end, end + WEEKLY_DURATION
+
+        early = next((cycle for cycle in cycles if cycle[1] - cycle[0] >= MIN_SAVED_HOURS * HOUR), None)
+        chosen = (early if not urgent else None) or (cycles[0] if cycles else None)
+        if chosen:
+            used_cycles.add(chosen[1])
+        code = "use_now_or_lose" if urgent else "use_when_blocked_early" if early else "use_at_next_block"
+        plan.append({**grant, "expires_at": _utc_text(expiry), "days_left": remaining.days,
+                     "expiry_assumption": "start_of_day_europe_warsaw" if grant["expires_precision"] == "date" else None,
+                     "scheduled_weekly_resets": scheduled,
+                     "planned_cycle_ends_at": _utc_text(chosen[1]) if chosen else None,
+                     "planned_after": _utc_text(chosen[0]) if chosen and chosen[0] > now else None,
+                     "cycle_conflict": next_reset is not None and chosen is None,
+                     "advice_code": code})
+    return plan
+
+
+def _pool(provider, pool, windows, credit, multipliers, grants, now):
     current = {row["window_min"]: _window(row, now) for row in windows}
     weekly = current.get(WEEKLY_MIN)
     hours = weekly["hours_to_reset"] if weekly else None
@@ -144,6 +219,12 @@ def _pool(provider, pool, windows, credit, multipliers, now):
     credit_age = _age(credit, now) if credit else None
     credit_stale = credit_age is not None and credit_age > STALE_AFTER_HOURS
     blocked = _blocked_windows(current)
+    reset_kind, schedule_kind = RESET_BEHAVIOUR.get(provider, (None, None))
+    plan = reset_plan(grants, schedule_kind, weekly["resets_at"] if weekly else None, now)
+    value = reset_value(reset_kind, weekly, grants, now)
+    worth_it = (bool(value and blocked) and not weekly["stale"] and hours >= MIN_SAVED_HOURS
+                and value.get("regains_pct", 1) > 0 and not any(w["stale"] for w in blocked)
+                and any(all(_covers(g, w["window_min"]) for w in blocked) for g in grants))
     return {"provider": provider, "pool": pool,
             "windows": [current[key] for key in sorted(current)],
             "elapsed_pct": elapsed, "burn_pct_per_hour": burn,
@@ -151,6 +232,7 @@ def _pool(provider, pool, windows, credit, multipliers, now):
             "blocked_window_min": blocked[0]["window_min"] if blocked else None,
             "reset_credits": {"available": available, "observed_at": credit["observed_at"],
                               "age_hours": credit_age, "stale": credit_stale} if credit else None,
+            "reset_grants": plan, "reset_value": value, "reset_worth_it": worth_it,
             "safe_to_exhaust": available > 0,
             "active_multipliers": multipliers if provider == OPENCODE_GO else [],
             "stale": credit_stale or any(w["stale"] for w in current.values())}
@@ -160,9 +242,11 @@ def _rank_entry(pool: dict) -> dict:
     weekly = next((w for w in pool["windows"] if w["window_min"] == WEEKLY_MIN), None)
     hours = weekly["hours_to_reset"] if weekly else None
     credits = pool["reset_credits"]
-    available = credits["available"] if credits else 0
+    available = max(len(pool["reset_grants"]), credits["available"] if credits else 0)
     peaks = [model for model in pool["active_multipliers"] if model["factor"] > BASE_FACTOR]
-    if pool["blocked"]:
+    if pool["reset_worth_it"]:
+        code = "reset_worth_it"
+    elif pool["blocked"]:
         code = BLOCK_REASONS[pool["blocked_window_min"]]
     elif pool["stale"]:
         code = "stale"
@@ -182,15 +266,20 @@ def _rank_entry(pool: dict) -> dict:
     return {"provider": pool["provider"], "pool": pool["pool"], "reason_code": code, "params": params}
 
 
-def advise(windows, credits, models, now: dt.datetime) -> dict:
+def advise(windows, credits, models, now: dt.datetime, grants=()) -> dict:
     """Return the state and rank of each observed quota pool."""
     identity = ("provider", "pool")
     grouped = {}
     for (provider, pool, _), row in _newest(windows, (*identity, "window_min")).items():
         grouped.setdefault((provider, pool), []).append(row)
     credit_rows = _newest(credits, identity)
+    grant_rows = {}
+    for grant in _newest(grants, ("person", "provider", "grant_id")).values():
+        if grant["status"] == "available" and not grant["redeemed_at"] and _grant_expiry(grant) > now:
+            grant_rows.setdefault((grant["provider"], grant["pool"]), []).append(grant)
     multipliers = active_multipliers(models, now)
-    pools = [_pool(*key, grouped[key], credit_rows.get(key), multipliers, now) for key in sorted(grouped)]
+    pools = [_pool(*key, grouped.get(key, []), credit_rows.get(key), multipliers, grant_rows.get(key, []), now)
+             for key in sorted(grouped.keys() | grant_rows.keys())]
     ranked = []
     for pool in pools:
         entry = _rank_entry(pool)

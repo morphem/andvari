@@ -86,6 +86,21 @@ def test_stdio_handshake_and_http_tools(fake_api, tmp_path):
                         ("/api/quota", {}), ("/api/quota/events", {}), ("/api/insights", {})]
 
 
+def test_now_summary_includes_reset_value_and_plan():
+    data = {"ranking": [{**NOW_PAYLOAD["ranking"][0], "reason_code": "reset_worth_it"}],
+            "pools": [{"provider": "anthropic", "pool": "claude",
+                       "reset_value": {"kind": "keep", "regains_pct": 94, "usable_until": "2026-12-16T18:00Z"},
+                       "reset_grants": [{"model": None, "title": "Weekly reset",
+                                         "expires_at": "2026-12-22T23:00Z", "expiry_assumption": "start_of_day",
+                                         "cycle_conflict": False, "planned_after": None,
+                                         "advice_code": "use_when_blocked_early"}]}]}
+    summary = mcp_server._summary(data)
+    assert "A reset grant can restore access now." in summary
+    assert "A reset restores 94% until 2026-12-16T18:00Z." in summary
+    assert "The cutoff is the start of the day in Warsaw." in summary
+    assert "Use at a block with at least 48 hours until the weekly reset." in summary
+
+
 def test_mcp_defaults_and_invalid_arguments():
     assert quota_collector.DEFAULT_URL == mcp_server.DEFAULT_URL + "/api/quota/ingest"
     initialized = mcp_server.handle(rpc("initialize", 1))
