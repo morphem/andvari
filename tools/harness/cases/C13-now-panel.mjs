@@ -42,10 +42,10 @@ export default {
       'card names and rank numbers follow the API', actual.cards);
     const cards = Object.fromEntries(now.ranking.map((r, i) => [r.pool, actual.cards[i]]));
     const reasons = Object.fromEntries(now.ranking.map(r => [r.reason_code, r]));
-    h.check(cards.claude?.reason.startsWith('tydzień przepada za ') && cards.claude.reason.endsWith(' — użyj teraz'),
-      'Claude has the weekly expiry reason', cards.claude);
-    h.check(cards.codex?.reason === '2 resety w zapasie' && cards.codex.credits === '2 resety',
-      'Codex has a reason and a badge for two reset credits', cards.codex);
+    h.check(cards.claude?.reason === `zablokowane do ${until(Date.parse(reasons.reset_worth_it.params.blocked_until))}`,
+      'Claude shows the blocked reason in Warsaw time', cards.claude);
+    h.check(cards.codex?.reason === '1 reset w zapasie' && cards.codex.credits === '1 reset',
+      'Codex has a reason and a badge for one reset credit', cards.codex);
     const blockedUntil = Date.parse(reasons.blocked_5h.params.blocked_until);
     h.check(cards['3p']?.reason === `zablokowane do ${until(blockedUntil)}`,
       'the partner pool has a blocked reason in Warsaw time', cards['3p']);

@@ -13,7 +13,7 @@ What it holds (the stories the cases rely on):
 - some unpriced rows (gpt-6.2-astra, cost NULL);
 - days with no use at all;
 - the seeded plans and a Google AI Pro discount active on the day of the test;
-- ranked quota pools, reset credits, a peak multiplier, and reset history.
+- ranked quota pools, reset credits and grants, a peak multiplier, and reset history.
 """
 
 import datetime as dt
@@ -73,13 +73,13 @@ def _row(rng: random.Random, day: str, model: str, scale: float) -> Row:
     return Row(day, source, model, fresh, cache_write, cache_read, output, reasoning, cost)
 
 
-def _quota(conn: sqlite3.Connection) -> None:
+def _quota(conn: sqlite3.Connection, today: dt.date) -> None:
     now = dt.datetime.now(dt.UTC)
     entries = [
         ("anthropic", "claude", 300, 9, 270, 2, "claude", "Claude Pro"),
-        ("anthropic", "claude", 10080, 43, 539, 2, "claude", "Claude Pro"),
+        ("anthropic", "claude", 10080, 94, 4240, 2, "claude", "Claude Pro"),
         ("openai", "codex", 300, 86, -20, 25, "codex", "ChatGPT Plus"),
-        ("openai", "codex", 10080, 56, 3900, 25, "codex", "ChatGPT Plus"),
+        ("openai", "codex", 10080, 94, 1990, 25, "codex", "ChatGPT Plus"),
         ("google", "gemini", 300, 0.10, 269, 183, "antigravity", "Google AI Pro"),
         ("google", "gemini", 10080, 0.03, 7900, 183, "antigravity", "Google AI Pro"),
         ("google", "3p", 300, 100, 139, 3, "antigravity", "Google AI Pro"),
@@ -96,20 +96,32 @@ def _quota(conn: sqlite3.Connection) -> None:
              observed_at=at(-age), source=source, plan_label=plan)
         for provider, pool, window, used, reset, age, source, plan in entries
     ]
+    windows[1]["status"] = "rate-limited"
     weekly = windows[1]
     eight_days = 8 * 1440
     history = [
-        dict(weekly, used_pct=80, resets_at=at(-eight_days - 5), observed_at=at(-eight_days - 15)),
-        dict(weekly, used_pct=0, resets_at=at(-eight_days + 10075), observed_at=at(-eight_days)),
-        dict(weekly, used_pct=86, observed_at=at(-60)),
+        dict(weekly, used_pct=80, resets_at=at(-eight_days - 5), observed_at=at(-eight_days - 15), status=None),
+        dict(weekly, used_pct=0, resets_at=at(-eight_days + 10075), observed_at=at(-eight_days), status=None),
+        dict(weekly, used_pct=86, observed_at=at(-60), status=None),
+        dict(weekly, used_pct=43, observed_at=at(-40), status=None),
     ]
-    credits = [dict(provider="openai", pool="codex", available=2, applicable=0,
+    credits = [dict(provider="openai", pool="codex", available=1, applicable=0,
                     observed_at=at(-1), source="codex")]
-    db.upsert_quota(conn, "lab-host", "owner", history + windows, credits)
+    grant = dict(grant_id="synthetic-codex", provider="openai", pool="codex", kind="full",
+                 model=None, title="Full reset (Weekly + 5 hr)", status="available",
+                 granted_at=at(-1440), expires_at=at(15 * 1440 + 365), expires_precision="datetime",
+                 redeemed_at=None)
+    db.upsert_quota(conn, "lab-host", "owner", history + windows, credits,
+                    grants=[grant], grants_observed_at=at(0))
 
     active_days = [WEEKDAYS[now.weekday()], WEEKDAYS[(now.weekday() + 1) % 7]]
     rules = [{"factor": 2, "when": {"utc_days": {"in": active_days}}}]
     with conn:
+        db.save_grant(conn, {**grant, "grant_id": "synthetic-claude", "provider": "anthropic",
+                            "pool": "claude", "kind": "weekly", "title": "Weekly reset",
+                            "expires_at": (today + dt.timedelta(days=12)).isoformat(),
+                            "expires_precision": "date", "machine": "lab-host", "person": "owner",
+                            "source": "manual", "observed_at": at(0)})
         conn.execute("""
             INSERT INTO model_catalog
                 (provider, model, name, training, input_price_usd_micros, output_price_usd_micros,
@@ -170,7 +182,7 @@ def build(path: str, today: dt.date, empty: bool = False) -> dict:
             " VALUES (?, ?, 300000000, 0, ?, ?, 4096600, 'Synthetic free trial')",
             (provider, name, started_on, (today + dt.timedelta(days=85)).isoformat()))
         conn.commit()
-        _quota(conn)
+        _quota(conn, today)
     summary = _summary(conn, today)
     conn.close()
     return summary

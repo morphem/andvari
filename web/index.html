@@ -82,6 +82,9 @@
   .quota-rank, .quota-credits { color: var(--accent-ink); font-weight: 650; }
   .quota-credits { font-size: .78rem; border: 1px solid var(--line); border-radius: 999px; padding: 1px 7px; }
   .quota-reason { margin: 0; font-size: .85rem; }
+  .quota-grants { margin: 0; padding-inline-start: 16px; font-size: .85rem; overflow-wrap: anywhere; }
+  .quota-grants li + li { margin-top: 4px; }
+  .quota-reset-value { margin: 0; font-size: .85rem; }
   .quota-track { position: relative; }
   .quota-pace { position: absolute; inset-block: -2px; left: clamp(0px, var(--pace) - 1px, 100% - 2px);
                 width: 2px; background: var(--fg); box-shadow: 0 0 0 1px var(--card); }
@@ -651,6 +654,7 @@ const providerNames = new Map([["anthropic", "Anthropic"], ["openai", "OpenAI"],
 const poolNames = new Map([["claude", "Claude"], ["codex", "Codex"], ["go", "OpenCode Go"],
   ["gemini", "Gemini"], ["3p", "Google: modele partnerów"]]);
 const windowLabels = new Map([[300, "5 h"], [10080, "7 dni"], [43200, "miesiąc"]]);
+const quotaNearFullPct = 90;
 const quotaPct = new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 2 });
 const warsaw = { timeZone: "Europe/Warsaw" };
 const quotaTime = new Intl.DateTimeFormat("pl-PL", { ...warsaw, hour: "2-digit", minute: "2-digit" });
@@ -686,6 +690,7 @@ const quotaReasons = {
   blocked_5h: blockedReason,
   blocked_weekly: blockedReason,
   blocked_monthly: blockedReason,
+  reset_worth_it: blockedReason,
   peak_multiplier: ({ peak_models }) => peak_models.map(({ name, model, factor, until }) =>
     `${name || model} ×${quotaPct.format(factor)}${until ? ` do ${quotaUntil(until)}` : ""}`).join(" · "),
   stale: (_, pool) => {
@@ -725,10 +730,47 @@ function showQuota() {
   quota.hidden = !quotaCards.childElementCount && quotaEvents.hidden;
 }
 
+const resetGrantNames = new Map([["full", "Pełny reset (tydzień + 5 h)"],
+  ["weekly", "Reset tygodniowy"], ["5h", "Reset 5 h"]]);
+const resetGrantAdvice = new Map([
+  ["use_when_blocked_early", "użyj przy blokadzie, gdy do resetu zostało co najmniej 48 h"],
+  ["use_at_next_block", "użyj przy najbliższej blokadzie"],
+  ["use_now_or_lose", "użyj przed upływem ważności w ciągu 24 h"],
+]);
+
+function renderResetGrants(grants) {
+  if (!grants?.length) return "";
+  const rows = grants.map(g => {
+    const stamp = Date.parse(g.expires_at);
+    const expiry = g.expiry_assumption ? `${quotaDate.format(stamp)} (początek dnia)` : quotaStamp(stamp);
+    const title = resetGrantNames.get(g.kind) || g.title;
+    const days = g.days_left === 0 ? "zostało mniej niż 24 h"
+      : g.days_left === 1 ? "został 1 dzień" : `zostało ${g.days_left} dni`;
+    const advice = g.cycle_conflict ? "brak wolnego cyklu przed końcem ważności"
+      : resetGrantAdvice.get(g.advice_code) || "";
+    const cycle = g.planned_after ? ` · cykl od ${quotaStamp(Date.parse(g.planned_after))}` : "";
+    return `<li><b>${esc(title)}${g.model ? ` · ${esc(g.model)}` : ""}</b> · ważny do
+      <time datetime="${esc(g.expires_at)}">${expiry}</time> · ${days} · ${advice}${cycle}</li>`;
+  }).join("");
+  return `<ul class="quota-grants">${rows}</ul>`;
+}
+
+function resetValueText(value) {
+  if (value?.kind === "restart") {
+    const before = quotaStamp(Date.parse(value.next_reset_before));
+    const after = quotaStamp(Date.parse(value.next_reset_after));
+    return `Reset teraz oszczędzi ${Math.round(value.saves_hours)} h czekania. Planowy reset przesunie się z ${before} na ${after}.`;
+  }
+  if (value?.kind === "keep") {
+    return `Reset teraz odda ${quotaPct.format(value.regains_pct)} % do ${quotaStamp(Date.parse(value.usable_until))}.`;
+  }
+  return "";
+}
+
 function renderQuotaCards(cards, now) {
   quotaClock = Date.parse(now) - performance.now();
-  quotaCards.innerHTML = cards.map(({ name, windows, rank, reason, elapsed, available, plan, windowPools }) => {
-    const latest = windows.reduce((a, b) => a.observed_at >= b.observed_at ? a : b);
+  quotaCards.innerHTML = cards.map(({ name, windows, rank, reason, elapsed, available, plan, windowPools, grants, value }) => {
+    const latest = windows.reduce((a, b) => !a || a.observed_at < b.observed_at ? b : a, null);
     const items = windows.map(w => {
       const label = windowLabel(w.window_min);
       const pool = windowPools ? poolName(w.pool, w.provider) : "";
@@ -749,7 +791,9 @@ function renderQuotaCards(cards, now) {
         ${available > 0 ? `<span class="quota-credits">${resetCount(available)}</span>` : ""}
         ${plan ? `<span class="muted">${esc(plan)}</span>` : ""}</div>
       ${reason ? `<p class="quota-reason">${esc(reason)}</p>` : ""}
-      ${items}<time class="muted quota-age" datetime="${esc(latest.observed_at)}"></time></article>`;
+      ${items}${renderResetGrants(grants)}
+      ${value ? `<p class="quota-reset-value">${esc(value)}</p>` : ""}
+      ${latest ? `<time class="muted quota-age" datetime="${esc(latest.observed_at)}"></time>` : ""}</article>`;
   }).join("");
   showQuota();
   updateQuotaTimes();
@@ -760,10 +804,12 @@ function renderNow({ pools, ranking, generated_at }) {
   const byPool = new Map(pools.map(p => [key(p), p]));
   const cards = ranking.map((entry, i) => {
     const pool = byPool.get(key(entry));
+    const showValue = pool.blocked || pool.windows.some(w => !w.expired && w.used_pct >= quotaNearFullPct);
     return {
       name: poolName(pool.pool, pool.provider), windows: pool.windows, rank: i + 1,
       reason: quotaReasons[entry.reason_code]?.(entry.params, pool),
-      elapsed: pool.elapsed_pct, available: pool.reset_credits?.available,
+      elapsed: pool.elapsed_pct, available: Math.max(pool.reset_credits?.available ?? 0, pool.reset_grants?.length ?? 0),
+      grants: pool.reset_grants, value: showValue ? resetValueText(pool.reset_value) : "",
     };
   });
   renderQuotaCards(cards, generated_at);
