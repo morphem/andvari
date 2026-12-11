@@ -469,6 +469,17 @@ def test_grant_snapshots_mark_missing_once_and_ignore_older_lists(client):
     assert all(row["expires_precision"] == "date" and row["source"] == "api" for row in rows)
 
 
+def test_grant_snapshot_without_time_uses_receipt_time(client):
+    grant = {"grant_id": "one", "kind": "full", "title": "Full reset",
+             "status": "available", "expires_at": "2027-01-01"}
+    for grants in ([grant], []):
+        response = client.post("/api/quota/ingest", headers=HEADERS, json=body(grants=grants))
+        assert response.status_code == 200
+    row, = client.get("/api/quota/grants", headers=HEADERS).json()["grants"]
+    assert row["status"] == "redeemed"
+    assert row["redeemed_at"] == row["observed_at"]
+
+
 def test_manual_grants_cli_uses_server_and_warsaw_expiry(client, monkeypatch, capsys):
     base = "http://andvari.test:4195"
     monkeypatch.setenv("ANDVARI_QUOTA_URL", base)

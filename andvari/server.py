@@ -406,8 +406,8 @@ class QuotaBody(BaseModel):
 
     @model_validator(mode="after")
     def check_grant_snapshot(self):
-        if (self.grants is None) != (self.grants_observed_at is None):
-            raise ValueError("Provide the grants list and its observation time together.")
+        if self.grants is None and self.grants_observed_at is not None:
+            raise ValueError("Provide the grants list with its observation time.")
         if self.grants and len({grant.grant_id for grant in self.grants}) != len(self.grants):
             raise ValueError("Use each grant ID once per list.")
         return self
@@ -456,6 +456,9 @@ async def _quota_body(request: Request) -> QuotaBody:
 
 @app.post("/api/quota/ingest", dependencies=[Depends(_require_quota_key)])
 def ingest_quota(body: QuotaBody = Depends(_quota_body)):
+    snapshot_time = body.grants_observed_at
+    if body.grants is not None and snapshot_time is None:
+        snapshot_time = _utc_text(dt.datetime.now(dt.UTC))
     conn = db.connect()
     try:
         with WRITE_LOCK:
@@ -464,7 +467,7 @@ def ingest_quota(body: QuotaBody = Depends(_quota_body)):
                                        (credit.model_dump() for credit in body.credits),
                                        (signal.model_dump() for signal in body.signals),
                                        (grant.row() for grant in body.grants or []),
-                                       body.grants_observed_at)
+                                       snapshot_time)
         return {"accepted": accepted}
     finally:
         conn.close()

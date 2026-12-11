@@ -98,6 +98,21 @@ pool and window, the card shows the newest observation. Each footer shows the ag
 observation. After a reset, the page dims the expired meter and hides the remaining quota
 until it receives a new observation.
 
+## Quota reset types
+
+| Type | Trigger and effect | Observed example |
+|---|---|---|
+| Scheduled fixed | The provider restores quota on its fixed schedule. | Claude, Google, and OpenCode Go weekly resets. |
+| Scheduled from first use | The first use starts a window. The provider restores quota when that window ends. | Rolling usage windows, including Codex. |
+| Manual keep | The user redeems a grant. The existing reset time remains in effect. | Claude weekly reset. |
+| Manual restart | The user redeems a grant. A new window starts at redemption. | Codex full reset. |
+| Model-scoped | The reset applies to the quota for one model. | Claude Fable weekly grant. |
+| Provider-wide | The provider resets quotas for all users. | Google has done this. |
+
+`andvari/mapping.py` records each provider's manual reset behavior and weekly schedule.
+Codex uses `restart` and `rolling_from_reset`. Claude uses `keep` and `fixed`.
+Google and OpenCode Go use `fixed`. There are no known user reset grants for either.
+
 ## Page intro (2026-11-22)
 
 The owner did not know what to look at on the page. On every load, the page shows
@@ -132,23 +147,30 @@ result as an estimate.
    Claude limit by hand on 2026-12-10; Andvari saw the new state (weekly 0 %) but kept no
    record of the reset. History starts at deploy; the 2026-12-10 reset cannot be recovered.
 
-   Facts (owner and live API checks, 2026-12-10):
-   - Claude: the weekly window is fixed. A manual reset sets `used_pct` to about 0 and does
-     not move `resets_at`.
-   - Codex is different (live check, 2026-12-11 00:28 Warsaw): a manual reset set both
-     windows to about 0, started a new 5-hour window, and moved the weekly `resets_at` to
-     7 days after the reset. `available_count` went from 2 to 1; `applicable_available_count`
-     stayed 0. Andvari recorded two `manual` resets with `credit_used = 1`.
-   - Detection therefore uses the drop of `used_pct` only, never a move of `resets_at`.
+   Facts from the owner and live API checks on 2026-12-10 and 2026-12-11:
+   - Claude's manual reset restored weekly quota to about 0% used. The reset time stayed
+     at 2026-12-16 18:00 UTC. The restored capacity lasts until that reset time.
+   - At 2026-12-10 23:27 UTC, a Codex reset lowered 5-hour use from 88% to 3%. It started
+     a new 5-hour window. Weekly use fell from 94% to 1%.
+   - The Codex weekly reset moved from 2026-12-12 08:37 UTC to 2026-12-17 23:27 UTC.
+     The reset skipped about 33 hours of waiting and discarded 6% of the old weekly quota.
+     It added no capacity per week. `available_count` fell from 2 to 1 and
+     `applicable_available_count` stayed 0. Andvari recorded two manual resets with `credit_used = 1`.
+   - The ChatGPT app says ChatGPT and Codex share the Codex limit.
+   - Reset detection starts with a drop in `used_pct`.
    - The owner can use a manual reset at any time, also many in one week.
    - Codex: `GET https://chatgpt.com/backend-api/wham/usage` (Codex CLI token) returns
      `rate_limit_reset_credits.available_count` (2 on 2026-12-10) and
      `applicable_available_count` (0). The owner can reset now, so the second field does not
      mean "usable now". Its meaning is unknown. The ledger stores both counts.
+   - Codex: `GET /backend-api/wham/rate-limit-reset-credits` returns the grant list and expiry.
+     The collector uses the same authentication and cooldown as the usage API. It maps the title
+     and reset type to a grant kind. Only a successful list reconciles missing API grants.
    - Anthropic: `api/oauth/usage` has no known reset-count field. It has many code-named
      fields that were all `null` after the reset. Anthropic gave a reset in the subscription,
      and a weekly reset for Fable only (owner's memory). Record which unknown top-level
-     fields become non-null, so the next offer shows the field.
+     fields become non-null, so the next offer shows the field. The owner records Claude grants by hand.
+     Anthropic shows the expiry date and time. OpenAI may show a date only.
    - Google Antigravity: `agy /usage` has no reset count. Google also reset quotas for all
      users; weekly windows stay fixed. Observe only.
 
@@ -162,6 +184,8 @@ result as an estimate.
    - Store unknown non-null Anthropic fields in `quota_signal`. The identity of any Anthropic
      reset field remains open until the provider offers another reset.
    - Serve recent resets, current reset credits, and signals through `GET /api/quota/events`.
+   - Store grants in `reset_grant`. When an API grant disappears, record the first absent list time
+     as its redemption time. Use the provider's redemption time when it is available.
 
    The Now panel shows resets from the last seven days. Reset markers on the daily chart remain
    open. Consider a weekly limit percentage line alongside the cost at API list price.
@@ -172,10 +196,17 @@ result as an estimate.
    - Collect the rolling, weekly, and billing-month quotas for OpenCode Go.
    - Refresh the public OpenCode Go catalog in the hourly loop. Record model, limit, and price changes.
    - Include recent catalog changes in `GET /api/insights`.
-   - Serve weekly pace, reset credits, active price multipliers, and ranked quota pools through `GET /api/now`.
+   - Serve weekly pace, reset credits, grant plans, reset values, active price multipliers,
+     and ranked quota pools through `GET /api/now`.
    - Serve the advisor, quota, quota events, usage, and insights through read-only MCP tools.
+   - Plan available grants by expiry. Use Warsaw midnight for date-only expiry.
+     Weekly dates beyond the next observed reset are projections at seven-day intervals.
+     For rolling windows, the next observation after a reset can change these projections.
+     Assign at most one grant per pool per weekly cycle.
+   - Estimate the pool-wide weekly reset value from pool-wide grants that cover the weekly window.
+     A 5-hour grant or a model grant cannot supply that estimate.
 
-   The Now panel is complete. It uses `/api/now` for quota state and ranking and
+   The Now panel uses `/api/now` for quota state, ranking, and grant advice and
    `/api/quota/events` for recent resets. It refreshes both endpoints every five minutes while
    the page is visible and when the page becomes visible. The credit section uses `/api/credits`.
    Reset markers on the daily chart remain open in step 8.

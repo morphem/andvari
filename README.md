@@ -57,6 +57,8 @@ time). It uses the shared caches in `~/ci/cache` there (uv, npm, Playwright, bui
 
 For the first 0.8.0 deploy, use `./deploy.sh --template --swag`. SWAG must answer 404 for the
 quota ingest path before the script updates the container. Step 5 creates the separate quota key.
+Install the updated vhost with `--swag` when you release grant management. Check that the public
+grant management path also returns 404.
 
 Server (`andvari/server.py`):
 
@@ -75,7 +77,8 @@ Server (`andvari/server.py`):
   It includes resets from the last 60 days, latest reset credits, and recorded signals.
 - `GET /api/now` returns `{"generated_at": "<UTC timestamp>", "pools": [...], "ranking": [...]}`.
   It uses the newest observation per provider, pool, and window across all machines and people.
-  Each pool includes window ages, reset times, blocking status, and the latest available reset credits.
+  Each pool includes window ages, reset times, blocking status, and the latest reset credit counts.
+  It also includes available `reset_grants` and an estimate of `reset_value` when weekly data permits.
   OpenCode Go pools also include active model multipliers and their next change times in UTC.
   When rules overlap for a model, the advisor uses the highest active factor.
 - `GET /api/credits`: `{"today": "<YYYY-MM-DD>", "credits": [...]}` with cumulative spend,
@@ -105,7 +108,37 @@ Reset credits do not change the score: they are a reserve, not capacity that exp
 A pool with reset credits has `safe_to_exhaust: true`. Equal scores use provider and pool order.
 Each ranking row contains `provider`, `pool`, `reason_code`, and `params` without sentence text.
 Reason codes include `blocked_5h`, `blocked_weekly`, `blocked_monthly`, `stale`, `credits_available`,
-`peak_multiplier`, `weekly_unknown`, `expires_soon` (24 hours or less), and `plenty_left`.
+`peak_multiplier`, `weekly_unknown`, `expires_soon` (24 hours or less), `plenty_left`, and `reset_worth_it`.
+`reset_worth_it` requires recent observations, a grant that covers the blocked windows, and
+at least 48 hours until the weekly reset.
+
+### Reset grants
+
+Codex manual resets restart the weekly and 5-hour windows. The weekly estimate shows the hours
+of waiting saved, the weekly quota lost, and both reset times. Claude manual resets restore the used
+quota until the original reset time. Model grants apply to one model. This table describes all six
+[reset types](docs/design.md#quota-reset-types).
+
+`/api/now` sorts grants by expiry. Date-only expiry means the start of that date in Europe/Warsaw.
+The plan marks the assumption in `expiry_assumption`. It lists the projected weekly resets before
+expiry and assigns at most one grant per weekly cycle. It prefers a block with at least 48 hours
+until reset. If there is no such chance before expiry, the plan suggests the next block. Grants
+that expire within 24 hours have urgent advice. After a restart, the next observation updates the plan.
+
+Use the CLI to record Claude grants in the server database. Set `ANDVARI_QUOTA_URL` to the LAN base
+URL. The CLI uses the collector's quota key file and the same machine and person labels.
+
+```sh
+andvari grant add --provider anthropic --pool claude --kind weekly --model fable --expires 2026-12-23T23:00
+andvari grant list
+andvari grant used <id>
+andvari grant remove <id>
+```
+
+Use `full`, `weekly`, or `5h` for the kind. Omit `--model` for a pool-wide grant.
+A time without a zone uses Europe/Warsaw. A bare date records date-only precision.
+`grant list` shows API and manual records. The `used` and `remove` commands apply to manual records.
+Use `GET` and `POST /api/quota/grants` on the LAN port with `X-Quota-Key`. SWAG blocks this path.
 
 ### MCP
 
@@ -116,7 +149,7 @@ The client needs access to the Andvari read API.
 
 | Tool | HTTP API | Result |
 |---|---|---|
-| `now` | `/api/now` | English summary of up to three ranked pools, followed by the full JSON response |
+| `now` | `/api/now` | English summary of up to three ranked pools and all grant plans, followed by the full JSON response |
 | `quota` | `/api/quota` | Latest quota windows |
 | `quota_events` | `/api/quota/events` | Recent resets, reset credits, and signals |
 | `usage` | `/api/usage` | Daily usage with optional `days` (1–3660 or `all`) and `week` |
@@ -172,10 +205,16 @@ The body can also include `credits` and `signals`, with up to 10 000 records per
   The collector reports both provider counts as integers.
 - A signal record includes `provider`, `name`, `value_json`, and `observed_at`.
   `value_json` is a string that contains valid JSON of at most 2 000 characters.
+- `grants` contains a complete Codex grant list for the reported machine and person.
+  Each record includes `grant_id`, `kind`, `title`, `status`, and `expires_at`.
+  `granted_at` and `redeemed_at` may be null. Send `grants_observed_at` as the UTC time of the list.
+  The server uses its receipt time if this field is absent. An empty list confirms that all prior
+  Codex API grants have disappeared. Omit `grants` when the list is unavailable.
 
 Run the collector in **`lab-host`**, not in the Andvari container. Copy the quota key to
 `~/.config/andvari_quota_key` with mode 600. Use `ANDVARI_QUOTA_KEY_FILE` for another path.
-The default URL is `http://192.168.1.10:4195/api/quota/ingest`. Set `ANDVARI_QUOTA_URL` to change it.
+The default base is `http://192.168.1.10:4195`. Set `ANDVARI_QUOTA_URL` to change it.
+The collector and grant CLI also accept the full quota ingest URL.
 Use HTTP only on a trusted network. Quota uploads reject redirects.
 
 ```sh
@@ -189,7 +228,8 @@ Without a source option, the collector checks all four providers. Use `--codex`,
 `--google`, or `--opencode` to select sources. The collector also runs as `python3 andvari/quota_collector.py`.
 Watch mode checks local files every 15 seconds and sends only new observations.
 
-- **Codex:** reads the quota windows and both reset credit counts from the Codex usage API.
+- **Codex:** reads quota windows and both reset credit counts from the Codex usage API.
+  It reads the grant list through `GET /backend-api/wham/rate-limit-reset-credits`.
   It uses the Codex CLI credentials in `~/.codex/auth.json` and probes at most once every five
   minutes in watch mode. If the API provides no windows, it reads quota events from local session
   files. Provider account details stay out of quota uploads.
@@ -258,6 +298,8 @@ ANDVARI_LOOP=0 uv run uvicorn andvari.server:app --port 4199   # page + API on t
     from the same request.
   - `quota_credit`: latest available and applicable reset credit counts for each machine, person,
     provider, and pool.
+  - `reset_grant`: API and manual grants keyed by machine, person, provider, and grant ID.
+    Each record preserves its expiry precision and redemption time.
   - `quota_signal`: first and last observation times and the latest JSON value for each machine,
     person, provider, and signal name.
   - `model_catalog`: latest model name, release date, training flag, plan `go` monthly limit, prices,
@@ -326,6 +368,7 @@ python3 -c "import sqlite3, os; c = sqlite3.connect(os.path.expanduser(
   "too loud".)
 - **Now panel.** The top of the page shows ranked subscription pools from `/api/now`.
   Each card shows a reason, quota windows, weekly pace when known, and any reset credits.
+  Grant lines show expiry and advice. Blocked pools and pools at 90% or more show the reset value when known.
   Reset times use Warsaw time. The list uses `/api/quota/events` for resets from the last seven days.
   The page refreshes both endpoints every five minutes while visible and when it becomes visible.
   If the advisor request fails, the panel uses `/api/quota` for the limit cards.
