@@ -369,7 +369,7 @@ python3 -c "import sqlite3, os; c = sqlite3.connect(os.path.expanduser(
 - **Now panel.** The top of the page shows ranked subscription pools from `/api/now`.
   Each card shows a reason, quota windows, weekly pace when known, and any reset credits.
   Grant lines show expiry and advice. Blocked pools and pools at 90% or more show the reset value when known.
-  Reset times use Warsaw time. The list uses `/api/quota/events` for resets from the last seven days.
+  Reset times use Warsaw time. The list uses `/api/quota/events` and shows only manual resets from the last seven days; natural window expirations stay in the API.
   The page refreshes both endpoints every five minutes while visible and when it becomes visible.
   If the advisor request fails, the panel uses `/api/quota` for the limit cards.
   Reset markers on the daily chart remain open.

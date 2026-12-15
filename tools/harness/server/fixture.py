@@ -104,6 +104,12 @@ def _quota(conn: sqlite3.Connection, today: dt.date) -> None:
         dict(weekly, used_pct=0, resets_at=at(-eight_days + 10075), observed_at=at(-eight_days), status=None),
         dict(weekly, used_pct=86, observed_at=at(-60), status=None),
         dict(weekly, used_pct=43, observed_at=at(-40), status=None),
+        dict(provider="opencode-go", pool="go", window_min=300, used_pct=70,
+             resets_at=at(-50), observed_at=at(-70), source="opencode",
+             plan_label="OpenCode Go", status=None),
+        dict(provider="opencode-go", pool="go", window_min=300, used_pct=4,
+             resets_at=at(230), observed_at=at(-20), source="opencode",
+             plan_label="OpenCode Go", status=None),
     ]
     credits = [dict(provider="openai", pool="codex", available=1, applicable=0,
                     observed_at=at(-1), source="codex")]

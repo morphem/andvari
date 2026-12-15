@@ -67,8 +67,12 @@ export default {
     h.check(cards['3p']?.reset.startsWith('reset za ') && cards['3p'].reset.endsWith(clock.format(blockedUntil)),
       'a future reset shows a countdown and Warsaw time', cards['3p']);
     const manual = Date.parse(events.resets.find(r => r.kind === 'manual').detected_at);
-    h.check(events.resets.length > 1 && actual.resets.join('|') === `Claude · tydzień · reset ręczny · ${date.format(manual)} ${clock.format(manual)}`,
-      'only the reset from the last seven days is shown, in Warsaw time', actual.resets);
+    const cutoff = Date.now() - 7 * 86400000;
+    h.check(events.resets.some(r => r.kind === 'natural' && Date.parse(r.detected_at) >= cutoff),
+      'the API also holds a recent natural reset');
+    h.check(actual.resets.join('|') === `Claude · tydzień · reset ręczny · ${date.format(manual)} ${clock.format(manual)}`
+      && await h.eval(() => document.querySelector('#quota-events h3').textContent) === 'Ręczne resety z ostatnich 7 dni',
+      'only manual resets from the last seven days are shown, in Warsaw time', actual.resets);
     await h.shot('now-panel');
     await h.page.locator('#quota-events').scrollIntoViewIfNeeded();
     await h.shot('recent-resets');

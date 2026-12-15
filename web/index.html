@@ -205,7 +205,7 @@
     <h2 id="quota-title">Teraz</h2>
     <div class="quota-cards" id="quota-cards"></div>
     <div id="quota-events" class="card" hidden>
-      <h3>Resety z ostatnich 7 dni</h3>
+      <h3>Ręczne resety z ostatnich 7 dni</h3>
       <ul class="muted"></ul>
     </div>
   </section>
@@ -835,11 +835,11 @@ function renderQuota({ windows, now }) {
 
 function renderQuotaEvents({ resets }) {
   const cutoff = Date.now() - 7 * 86400000;
-  const recent = resets.filter(r => Date.parse(r.detected_at) >= cutoff);
+  // Natural window expirations stay in the API history but do not help the owner plan resets.
+  const recent = resets.filter(r => r.kind === "manual" && Date.parse(r.detected_at) >= cutoff);
   quotaEvents.querySelector("ul").innerHTML = recent.map(r => {
     const label = r.window_min === 10080 ? "tydzień" : windowLabel(r.window_min);
-    const kind = r.kind === "manual" ? "reset ręczny" : "reset automatyczny";
-    return `<li>${esc(poolName(r.pool, r.provider))} · ${label} · ${kind} · <time datetime="${esc(r.detected_at)}">${quotaStamp(Date.parse(r.detected_at))}</time></li>`;
+    return `<li>${esc(poolName(r.pool, r.provider))} · ${label} · reset ręczny · <time datetime="${esc(r.detected_at)}">${quotaStamp(Date.parse(r.detected_at))}</time></li>`;
   }).join("");
   quotaEvents.hidden = !recent.length;
   showQuota();

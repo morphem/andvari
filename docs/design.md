@@ -187,8 +187,8 @@ result as an estimate.
    - Store grants in `reset_grant`. When an API grant disappears, record the first absent list time
      as its redemption time. Use the provider's redemption time when it is available.
 
-   The Now panel shows resets from the last seven days. Reset markers on the daily chart remain
-   open. Consider a weekly limit percentage line alongside the cost at API list price.
+   The Now panel shows only manual resets from the last seven days; natural window expirations
+   stay in the API history. Reset markers on the daily chart remain open. Consider a weekly limit percentage line alongside the cost at API list price.
 9. **"Now" advisor** (owner, 2026-12-10).
 
    Backend work is complete.
@@ -207,6 +207,7 @@ result as an estimate.
      A 5-hour grant or a model grant cannot supply that estimate.
 
    The Now panel uses `/api/now` for quota state, ranking, and grant advice and
-   `/api/quota/events` for recent resets. It refreshes both endpoints every five minutes while
+   `/api/quota/events` for the reset history. The panel shows only manual resets from the last
+   seven days; natural resets stay in the API. It refreshes both endpoints every five minutes while
    the page is visible and when the page becomes visible. The credit section uses `/api/credits`.
    Reset markers on the daily chart remain open in step 8.
