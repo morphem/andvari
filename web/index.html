@@ -181,13 +181,122 @@
   @keyframes flash { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 15%, 70% { box-shadow: 0 0 0 3px var(--accent); } }
   .flash { animation: flash 2s ease-out; }
   @media (prefers-reduced-motion: reduce) { .flash { animation: none; box-shadow: 0 0 0 3px var(--accent); } }
+
+  /* --- top-level view tabs --- */
+  .brand-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .tabs { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--card); }
+  .tabs button { border: 0; background: none; color: var(--fg); padding: 6px 12px; font-size: .88rem; cursor: pointer; min-height: 36px; }
+  .tabs button[aria-selected="true"] { background: var(--accent-btn); color: var(--on-accent); font-weight: 600; }
+
+  /* --- Year in Review one-slider infographic --- */
+  #review-view[hidden] { display: none; }
+  #dashboard-view[hidden] { display: none; }
+  body.slide-mode main { max-width: 1380px; padding: 14px 18px 20px; }
+  body.slide-mode header, body.slide-mode footer, body.slide-mode #replay { display: none !important; }
+  .rv-wrap { display: flex; flex-direction: column; gap: 10px; }
+  .rv-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+            font-size: .82rem; color: var(--muted); }
+  .rv-bar-controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .rseg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--card); }
+  .rseg button { border: 0; background: none; color: var(--fg); padding: 4px 10px; font-size: .78rem; cursor: pointer; min-height: 30px; }
+  .rseg button[aria-pressed="true"] { background: var(--accent-btn); color: var(--on-accent); font-weight: 600; }
+  .rv-btn { border: 1px solid var(--line); background: var(--card); color: var(--fg); border-radius: 8px;
+            padding: 4px 10px; font-size: .78rem; min-height: 30px; cursor: pointer; }
+  .rv-hero { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 15px 18px;
+             display: grid; gap: 12px; }
+  @media (min-width: 1120px) { .rv-hero { grid-template-columns: 0.85fr 1.95fr; align-items: center; } }
+  .rv-eyebrow { font: 650 .74rem/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase;
+                color: var(--good); margin: 0 0 4px; }
+  .rv-title { font-size: 1.45rem; line-height: 1.15; margin: 0 0 6px; letter-spacing: -0.025em; }
+  .rv-sub { margin: 0; font-size: .8rem; color: var(--muted); }
+  .rv-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  @media (min-width: 680px) { .rv-kpis { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+  .rv-kpi { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; min-width: 0; }
+  .rv-kpi .k { font: 600 .66rem/1.2 var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+  .rv-kpi .v { font: 700 1.22rem/1.2 var(--mono); font-variant-numeric: tabular-nums; color: var(--fg); margin: 3px 0 2px; }
+  .rv-kpi.good .v { color: var(--good); }
+  .rv-kpi.accent .v { color: var(--accent-ink); }
+  .rv-kpi .s { font-size: .71rem; line-height: 1.25; color: var(--muted); }
+  .rv-mid { display: grid; grid-template-columns: 1fr; gap: 10px; }
+  @media (min-width: 900px) { .rv-mid { grid-template-columns: 1.45fr 1fr; } }
+  .rv-bot { display: grid; grid-template-columns: 1fr; gap: 10px; }
+  @media (min-width: 900px) { .rv-bot { grid-template-columns: 1.75fr 1fr; } }
+  .rv-card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 13px 15px; min-width: 0; }
+  .rv-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 10px; }
+  .rv-head h2 { font-size: .95rem; margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .rv-pill { font: 600 .7rem/1.2 var(--mono); padding: 2px 8px; border-radius: 999px;
+             background: var(--accent-soft); color: var(--accent-ink); border: 1px solid var(--line); }
+  .rv-pill.good { color: var(--good); background: var(--bg); }
+  .rv-svg { display: block; width: 100%; height: auto; }
+  .rv-legend { display: flex; flex-wrap: wrap; gap: 6px 10px; margin: 8px 0 10px; }
+  .rv-leg-btn { display: inline-flex; align-items: center; gap: 5px; border: 1px solid transparent; background: none;
+                color: var(--fg); font: 500 .74rem/1.2 var(--mono); padding: 2px 6px; border-radius: 6px; cursor: pointer; }
+  .rv-leg-btn:hover, .rv-leg-btn[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+  .rv-leg-btn.dim { opacity: .4; }
+  .rv-eras { display: grid; grid-template-columns: repeat(auto-fit, minmax(115px, 1fr)); gap: 6px; }
+  .rv-era { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; min-width: 0; }
+  .rv-era.peak { border-color: var(--accent); background: var(--accent-soft); }
+  .rv-era .ek { font: 650 .66rem/1.2 var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .rv-era.peak .ek { color: var(--accent-ink); }
+  .rv-era .em { font: 650 .76rem/1.25 var(--mono); color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
+  .rv-era .ev { font: 500 .72rem/1.2 var(--mono); color: var(--muted); margin-top: 1px; }
+  .rv-fam-bar { display: flex; height: 9px; border-radius: 5px; overflow: hidden; background: var(--cell); gap: 1px; margin-bottom: 6px; }
+  .rv-fam-labels { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: .74rem; color: var(--muted); margin-bottom: 10px; }
+  .rv-fam-labels b { color: var(--fg); font-family: var(--mono); }
+  .rv-lb { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+  .rv-lb-row { cursor: pointer; padding: 2px 4px; border-radius: 6px; }
+  .rv-lb-row.hl { background: var(--accent-soft); }
+  .rv-lb-row.dim { opacity: .38; }
+  .rv-lb-top { display: flex; justify-content: space-between; gap: 8px; font: 500 .76rem/1.25 var(--mono); margin-bottom: 3px; }
+  .rv-lb-top .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
+  .rv-lb-top .vl { color: var(--muted); white-space: nowrap; }
+  .rv-lb-track { height: 6px; background: var(--cell); border-radius: 4px; overflow: hidden; }
+  .rv-lb-fill { height: 100%; border-radius: 4px; }
+  .rv-anat-head { display: flex; justify-content: space-between; font-size: .76rem; color: var(--muted); margin-bottom: 5px; }
+  .rv-anat-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--cell); gap: 1px; margin-bottom: 6px; }
+  .rv-anat-leg { display: flex; flex-wrap: wrap; gap: 4px 10px; font: 500 .72rem/1.3 var(--mono); color: var(--muted); }
+  .rv-anat-leg b { color: var(--fg); }
+  .rv-subs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
+  .rv-sub-card { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; }
+  .rv-sub-top { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; margin-bottom: 4px; }
+  .rv-sub-name { font-weight: 650; font-size: .84rem; }
+  .rv-sub-mult { font: 700 .8rem/1 var(--mono); color: var(--good); }
+  .rv-sub-vals { font: 500 .75rem/1.35 var(--mono); color: var(--muted); }
+  .rv-sub-vals b { color: var(--fg); }
+  .rv-cal-wrap { position: relative; }
+  .rv-cal-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px;
+                 margin-top: 6px; font-size: .74rem; color: var(--muted); flex-wrap: wrap; }
+  .rv-cal-scale { display: inline-flex; align-items: center; gap: 4px; }
+  .rv-cal-scale i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+  .rv-peak { background: var(--bg); border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px;
+             display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 8px 0; }
+  .rv-peak .pk-l { font: 650 .66rem/1.2 var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .rv-peak .pk-d { font: 650 .82rem/1.25 var(--sans); color: var(--fg); margin-top: 2px; }
+  .rv-peak .pk-v { text-align: right; font: 700 .86rem/1.25 var(--mono); color: var(--accent-ink); }
+  .rv-peak .pk-s { font: 500 .72rem/1.2 var(--mono); color: var(--muted); }
+  .rv-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+  .rv-chip { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 3px 7px;
+             font: 500 .72rem/1.2 var(--mono); color: var(--fg); }
+  .rv-chip span { color: var(--muted); }
+  .rv-subhead { font: 650 .68rem/1.2 var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-top: 8px; }
+  @media print {
+    header, footer, #replay, .rv-bar-controls { display: none !important; }
+    main { max-width: none; padding: 0; }
+    body { background: var(--bg); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  }
 </style>
 </head>
 <body>
 <main>
   <header>
-    <h1><span>◉</span> Andvari</h1>
-    <div class="controls">
+    <div class="brand-row">
+      <h1><span>◉</span> Andvari</h1>
+      <nav class="tabs" id="view-tabs" role="tablist" aria-label="Widok">
+        <button role="tab" data-view="dashboard" aria-selected="true">Przegląd</button>
+        <button role="tab" data-view="review" aria-selected="false">Podsumowanie</button>
+      </nav>
+    </div>
+    <div class="controls" id="dash-controls">
       <div class="seg" id="period" role="group" aria-label="Okres">
         <button data-v="7" aria-pressed="true">7 dni</button><button data-v="30">30 dni</button><button data-v="all">Wszystko</button>
       </div>
@@ -200,6 +309,8 @@
       <button class="icon-btn" id="theme" title="Motyw" aria-label="Przełącz motyw">◐</button>
     </div>
   </header>
+
+  <div id="dashboard-view">
 
   <section id="quota" hidden aria-labelledby="quota-title">
     <h2 id="quota-title">Teraz</h2>
@@ -264,6 +375,9 @@
     <h2 style="margin-bottom:8px">Wg: <span class="split-name">dostawca</span></h2>
     <div class="table-wrap"><table id="tbl"></table></div>
   </section>
+  </div>
+
+  <section id="review-view" lang="en" hidden aria-label="Year in Review"></section>
 
   <footer class="muted" id="status"></footer>
 </main>
@@ -976,6 +1090,7 @@ document.documentElement.dataset.theme = load("andvari.theme") === "light" ? "li
 document.getElementById("theme").addEventListener("click", () => {
   const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
   document.documentElement.dataset.theme = next; store("andvari.theme", next); renderAll();
+  if (reviewState.data) renderReview();
 });
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) {
@@ -1168,6 +1283,492 @@ async function loadInsights() {
     openIntro();
     storyVisibility.observe(intro);
   } catch (e) {}
+}
+
+// --- Year in Review tab (English one-slider infographic) ----------------------------
+const reviewState = {
+  view: "dashboard",
+  data: null,
+  chartMode: "mix",      // "mix" | "volume"
+  heatMode: "tokens",    // "tokens" | "steps"
+  selectedModel: null,
+};
+
+function fmtEnTok(v) {
+  if (v == null) return "0";
+  const a = Math.abs(v);
+  if (a >= 1e9) return (v / 1e9).toFixed(2) + "B";
+  if (a >= 1e6) return (v / 1e6).toFixed(a >= 100e6 ? 0 : 1) + "M";
+  if (a >= 1e3) return (v / 1e3).toFixed(a >= 100e3 ? 0 : 1) + "k";
+  return String(Math.round(v));
+}
+function fmtEnUsd(micros) {
+  if (micros == null) return "$0";
+  const v = micros / 1e6;
+  if (Math.abs(v) >= 100) return "$" + Math.round(v).toLocaleString("en-US");
+  if (Math.abs(v) >= 10) return "$" + v.toFixed(0);
+  return "$" + v.toFixed(2);
+}
+const EN_DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const EN_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function fmtEnDate(iso) {
+  if (!iso) return "";
+  const d = new Date(iso + "T00:00:00Z");
+  return `${EN_DAYS[d.getUTCDay()]}, ${EN_MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
+}
+function fmtEnShort(iso) {
+  if (!iso) return "";
+  const d = new Date(iso + "T00:00:00Z");
+  return `${EN_MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
+}
+function rvModelColors(modelsTop) {
+  const cols = [1, 2, 3, 4, 5, 7, 8, 6].map((i) => css(`--c${i}`));
+  const map = new Map();
+  modelsTop.forEach((m, i) => map.set(m.model, cols[i % cols.length]));
+  return map;
+}
+function rvFamilyColor(fam) {
+  return { Claude: css("--c1"), GPT: css("--c2"), Gemini: css("--c3"), GLM: css("--c5"), Other: css("--c6") }[fam] || css("--c6");
+}
+
+function renderReviewMonthlySvg(monthly, modelColors, topNames, mode, selected) {
+  const W = 680, H = 225, padL = 12, padR = 12, padT = 30, padB = 26;
+  const n = Math.max(monthly.length, 1);
+  const slot = (W - padL - padR) / n;
+  const barW = Math.min(54, Math.max(18, slot * 0.68));
+  const chartH = H - padT - padB;
+  const maxTot = Math.max(...monthly.map((m) => m.total_tokens), 1);
+  const peakMonth = monthly.reduce((a, b) => (b.total_tokens > a.total_tokens ? b : a), monthly[0])?.month;
+  const otherColor = css("--bar");
+  const fg = css("--fg");
+  const muted = css("--muted");
+  const accent = css("--accent");
+  const accentSoft = css("--accent-soft");
+  const accentInk = css("--accent-ink");
+
+  let svg = `<svg class="rv-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Historical Model Token Burn">`;
+  // Baseline
+  svg += `<line x1="${padL}" y1="${padT + chartH}" x2="${W - padR}" y2="${padT + chartH}" stroke="${css("--line")}" stroke-width="1"/>`;
+
+  monthly.forEach((m, idx) => {
+    const cx = padL + slot * idx + slot / 2;
+    const x = cx - barW / 2;
+    const tot = m.total_tokens;
+    const fullH = mode === "mix" ? (tot > 0 ? chartH : 0) : (tot / maxTot) * chartH;
+    let y = padT + chartH;
+
+    // Order: top models in legend order, then Other
+    const entries = [];
+    let otherTok = 0;
+    for (const [model, tok] of Object.entries(m.by_model)) {
+      if (topNames.has(model)) entries.push([model, tok]);
+      else otherTok += tok;
+    }
+    entries.sort((a, b) => b[1] - a[1]);
+    if (otherTok > 0) entries.push(["Other", otherTok]);
+
+    for (const [model, tok] of entries) {
+      const segH = tot > 0 ? (tok / tot) * fullH : 0;
+      if (segH <= 0.4) continue;
+      y -= segH;
+      const col = model === "Other" ? otherColor : (modelColors.get(model) || otherColor);
+      const dim = selected && selected !== model ? 0.2 : 1;
+      svg += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(segH - 0.8, 0.8).toFixed(1)}" rx="2" fill="${col}" opacity="${dim}"><title>${esc(m.label)}: ${esc(model)} — ${fmtEnTok(tok)} (${tot ? (100 * tok / tot).toFixed(1) : 0}%)</title></rect>`;
+    }
+
+    // Volume label above bar
+    const labelY = Math.max(15, padT + chartH - fullH - 8);
+    if (m.month === peakMonth && tot > 0) {
+      const txt = fmtEnTok(tot);
+      const pw = Math.max(40, txt.length * 7.2 + 10);
+      svg += `<rect x="${(cx - pw / 2).toFixed(1)}" y="${(labelY - 12).toFixed(1)}" width="${pw.toFixed(1)}" height="16" rx="8" fill="${accentSoft}" stroke="${accent}" stroke-width="1"/>`;
+      svg += `<text x="${cx.toFixed(1)}" y="${(labelY).toFixed(1)}" text-anchor="middle" fill="${accentInk}" font-size="10.5" font-weight="700" font-family="var(--mono)">${txt}</text>`;
+    } else if (tot > 0) {
+      svg += `<text x="${cx.toFixed(1)}" y="${labelY.toFixed(1)}" text-anchor="middle" fill="${muted}" font-size="10" font-family="var(--mono)">${fmtEnTok(tot)}</text>`;
+    }
+    svg += `<text x="${cx.toFixed(1)}" y="${H - 7}" text-anchor="middle" fill="${m.month === peakMonth ? fg : muted}" font-size="11" font-weight="${m.month === peakMonth ? 700 : 500}" font-family="var(--sans)">${esc(m.label)}</text>`;
+  });
+
+  svg += "</svg>";
+  return svg;
+}
+
+function renderReviewCalendarSvg(calendar, startIso, endIso, mode) {
+  const byDay = new Map(calendar.map((c) => [c.day, c]));
+  const startD = new Date(startIso + "T00:00:00Z");
+  const endD = new Date(endIso + "T00:00:00Z");
+  // Align to Monday on or before startD
+  const startDow = (startD.getUTCDay() + 6) % 7;
+  const gridStart = new Date(startD);
+  gridStart.setUTCDate(gridStart.getUTCDate() - startDow);
+
+  const vals = calendar.map((c) => mode === "steps" ? c.steps : c.tokens).filter((v) => v > 0).sort((a, b) => a - b);
+  const q = (p) => vals.length ? vals[Math.min(vals.length - 1, Math.floor(vals.length * p))] : 0;
+  const t1 = q(0.25), t2 = q(0.55), t3 = q(0.85);
+  const heat = [css("--heat-0"), css("--heat-1"), css("--heat-2"), css("--heat-3")];
+  const level = (v) => v <= 0 ? 0 : v <= t1 ? 1 : v <= t2 ? 2 : v <= t3 ? 3 : 3;
+  // Use 4 distinct levels if data allows:
+  const level4 = (v) => v <= 0 ? 0 : v <= t1 ? 1 : v <= t2 ? 2 : 3;
+
+  const weeks = [];
+  let cur = new Date(gridStart);
+  while (cur <= endD) {
+    const wk = [];
+    for (let i = 0; i < 7; i++) {
+      const iso = cur.toISOString().slice(0, 10);
+      wk.push({ iso, inRange: cur >= startD && cur <= endD, month: cur.getUTCMonth(), dom: cur.getUTCDate() });
+      cur.setUTCDate(cur.getUTCDate() + 1);
+    }
+    weeks.push(wk);
+  }
+
+  const cell = 14, gap = 3, step = cell + gap;
+  const padL = 30, padT = 18;
+  const W = Math.max(360, padL + weeks.length * step + 6);
+  const H = padT + 7 * step + 4;
+  const muted = css("--muted");
+
+  let svg = `<svg class="rv-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Activity Calendar">`;
+  // Day labels Mon / Wed / Fri / Sun
+  [[0, "Mon"], [2, "Wed"], [4, "Fri"], [6, "Sun"]].forEach(([r, lbl]) => {
+    svg += `<text x="0" y="${padT + r * step + 10}" fill="${muted}" font-size="9.5" font-family="var(--sans)">${lbl}</text>`;
+  });
+
+  // Month labels
+  let lastM = -1;
+  weeks.forEach((wk, wi) => {
+    const firstIn = wk.find((d) => d.inRange);
+    if (!firstIn) return;
+    if (firstIn.month !== lastM) {
+      lastM = firstIn.month;
+      svg += `<text x="${padL + wi * step}" y="11" fill="${muted}" font-size="9.5" font-family="var(--sans)">${EN_MONTHS[firstIn.month]}</text>`;
+    }
+  });
+
+  weeks.forEach((wk, wi) => {
+    wk.forEach((d, ri) => {
+      if (!d.inRange) return;
+      const rec = byDay.get(d.iso);
+      const v = rec ? (mode === "steps" ? rec.steps : rec.tokens) : 0;
+      const col = heat[level4(v)];
+      const tip = rec
+        ? `${fmtEnDate(d.iso)} · ${fmtEnTok(rec.tokens)} tok · ${fmtEnUsd(rec.cost_usd_micros)} API · ${rec.steps.toLocaleString("en-US")} steps · #1 ${rec.top_model}`
+        : `${fmtEnDate(d.iso)} · No recorded activity`;
+      svg += `<rect class="rv-cell" data-tip="${esc(tip)}" x="${padL + wi * step}" y="${padT + ri * step}" width="${cell}" height="${cell}" rx="3" fill="${col}"><title>${esc(tip)}</title></rect>`;
+    });
+  });
+
+  svg += "</svg>";
+  return svg;
+}
+
+function renderReviewWeeklySvg(weekly, mode) {
+  const W = 280, H = 96, padT = 12, padB = 20, padX = 8;
+  const vals = weekly.map((w) => mode === "steps" ? w.steps : w.tokens);
+  const maxV = Math.max(...vals, 1);
+  const slot = (W - padX * 2) / 7;
+  const barW = Math.min(26, slot * 0.62);
+  const chartH = H - padT - padB;
+  const accent = css("--accent");
+  const good = css("--good");
+  const muted = css("--muted");
+  const bestIdx = vals.indexOf(Math.max(...vals));
+
+  let svg = `<svg class="rv-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Weekly Rhythm">`;
+  weekly.forEach((w, i) => {
+    const v = vals[i];
+    const h = Math.max(v > 0 ? 4 : 2, (v / maxV) * chartH);
+    const cx = padX + i * slot + slot / 2;
+    const x = cx - barW / 2;
+    const y = padT + chartH - h;
+    svg += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="4" fill="${i === bestIdx ? good : accent}" opacity="${i === bestIdx ? 1 : 0.78}"><title>${w.label}: ${fmtEnTok(w.tokens)} tok · ${w.steps.toLocaleString("en-US")} steps (${w.days}d)</title></rect>`;
+    svg += `<text x="${cx.toFixed(1)}" y="${H - 4}" text-anchor="middle" fill="${muted}" font-size="10" font-family="var(--sans)">${w.label.slice(0, 2)}</text>`;
+  });
+  svg += "</svg>";
+  return svg;
+}
+
+function renderReview() {
+  const host = document.getElementById("review-view");
+  const d = reviewState.data;
+  if (!d) {
+    host.innerHTML = `<div class="rv-card"><p class="muted">Loading Year in Review…</p></div>`;
+    return;
+  }
+  if (d.empty) {
+    host.innerHTML = `<div class="rv-card"><h2>Year in Review</h2><p class="muted">No usage data recorded yet.</p></div>`;
+    return;
+  }
+
+  const k = d.kpis;
+  const hasSteps = k.steps_total > 0;
+  const heatMode = (reviewState.heatMode === "steps" && hasSteps) ? "steps" : "tokens";
+  const modelColors = rvModelColors(d.models_top);
+  const topNames = new Set(d.models_top.map((m) => m.model));
+  const sel = reviewState.selectedModel;
+  const isLight = document.documentElement.dataset.theme === "light";
+  const updated = d.generated_at ? d.generated_at.slice(0, 16).replace("T", " ") + " UTC" : "";
+  const famText = d.families.slice(0, 4).map((f) => f.family).join(", ");
+  const yearLabel = d.year === "all" ? (d.end || "").slice(0, 4) : d.year;
+
+  // Token anatomy segments
+  const anat = [
+    ["Cache Read", k.cache_read, css("--k-cr")],
+    ["Cache Write", k.cache_write, css("--k-cw")],
+    ["Input", k.input, css("--k-input")],
+    ["Output", k.output, css("--k-out")],
+  ];
+  const anatSum = anat.reduce((s, x) => s + x[1], 0) || 1;
+
+  // Subscriptions vs API summary text
+  const roiStr = k.roi_multiple ? `${k.roi_multiple}× ROI` : "API list price";
+  const subPaidStr = k.sub_paid_usd_micros > 0 ? `paid ${fmtEnUsd(k.sub_paid_usd_micros)} · ${roiStr}` : "list API equivalent";
+
+  host.innerHTML = `
+  <div class="rv-wrap">
+    <div class="rv-bar">
+      <span>One-Slider Infographic · Updated ${esc(updated)}</span>
+      <div class="rv-bar-controls">
+        <div class="rseg" id="rv-chart-mode" role="group" aria-label="Chart mode">
+          <button data-v="mix" aria-pressed="${reviewState.chartMode === "mix"}">Model Mix %</button>
+          <button data-v="volume" aria-pressed="${reviewState.chartMode === "volume"}">Token Volume</button>
+        </div>
+        <div class="rseg" id="rv-heat-mode" role="group" aria-label="Heatmap metric">
+          <button data-v="tokens" aria-pressed="${heatMode === "tokens"}">Heatmap: Tokens</button>
+          <button data-v="steps" aria-pressed="${heatMode === "steps"}"${hasSteps ? "" : " disabled"}>Heatmap: Steps</button>
+        </div>
+        <button class="rv-btn" id="rv-theme-btn">${isLight ? "Dark Slide" : "Light Slide"}</button>
+        <button class="rv-btn" id="rv-print-btn">Print / PDF</button>
+      </div>
+    </div>
+
+    <div class="rv-hero">
+      <div>
+        <p class="rv-eyebrow">● ANDVARI · ${esc(yearLabel)} PERSONAL AI FOOTPRINT</p>
+        <h2 class="rv-title">AI Engineering Footprint &amp; Model Evolution</h2>
+        <p class="rv-sub">${esc(fmtEnDate(d.start))} – ${esc(fmtEnDate(d.end))} · ${k.distinct_models} distinct models across ${esc(famText)} · ${esc(k.machines.join(" + "))}</p>
+      </div>
+      <div class="rv-kpis">
+        <div class="rv-kpi accent">
+          <div class="k">Tokens Burned</div>
+          <div class="v">${fmtEnTok(k.tokens_total)}</div>
+          <div class="s">${k.cache_hit_pct}% cache hit</div>
+        </div>
+        <div class="rv-kpi good">
+          <div class="k">API Value vs Subs</div>
+          <div class="v">${fmtEnUsd(k.api_value_usd_micros)}</div>
+          <div class="s">${esc(subPaidStr)}</div>
+        </div>
+        <div class="rv-kpi">
+          <div class="k">Agent Steps</div>
+          <div class="v">${hasSteps ? fmtEnTok(k.steps_total) : "–"}</div>
+          <div class="s">${k.prompts_total ? fmtEnTok(k.prompts_total) + " prompts" : "from local logs"}</div>
+        </div>
+        <div class="rv-kpi">
+          <div class="k">Sessions</div>
+          <div class="v">${k.sessions_total ? k.sessions_total.toLocaleString("en-US") : "–"}</div>
+          <div class="s">${k.sessions_total ? `${k.sessions_main} main · ${k.sessions_sub} subagents` : `${k.sources.length} tools tracked`}</div>
+        </div>
+        <div class="rv-kpi">
+          <div class="k">Active &amp; Reliable</div>
+          <div class="v">${k.active_days}d</div>
+          <div class="s">${k.best_streak}d streak${k.tool_success_pct != null ? ` · ${k.tool_success_pct}% tools` : ""}</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="rv-mid">
+      <div class="rv-card">
+        <div class="rv-head">
+          <h2>Historical Model Token Burn <span class="rv-pill">${reviewState.chartMode === "mix" ? "100% Share + Monthly Volume" : "Monthly Token Volume"}</span></h2>
+          <span class="muted" style="font-size:.75rem">${sel ? `Tracing ${esc(sel)} (click to clear)` : "Click any model to trace its trajectory"}</span>
+        </div>
+        ${renderReviewMonthlySvg(d.monthly, modelColors, topNames, reviewState.chartMode, sel)}
+        <div class="rv-legend">
+          ${d.models_top.map((m) => {
+            const col = modelColors.get(m.model);
+            const active = sel === m.model;
+            const dim = sel && !active;
+            return `<button class="rv-leg-btn${dim ? " dim" : ""}" data-model="${esc(m.model)}" aria-pressed="${active}"><span class="dot" style="background:${col}"></span>${esc(m.model)}</button>`;
+          }).join("")}
+        </div>
+        <div class="rv-eras">
+          ${d.eras.map((e) => `
+            <div class="rv-era${e.is_peak ? " peak" : ""}">
+              <div class="ek">${esc(e.label)}</div>
+              <div class="em" title="${esc(e.top_model)}">${esc(e.top_model)}</div>
+              <div class="ev">${fmtEnTok(e.tokens)} burned</div>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+
+      <div class="rv-card">
+        <div class="rv-head">
+          <h2>Models Leaderboard</h2>
+          <span class="muted" style="font-family:var(--mono);font-size:.76rem">${fmtEnTok(k.tokens_total)} total tokens</span>
+        </div>
+        <div class="rv-fam-bar">
+          ${d.families.map((f) => `<div style="width:${Math.max(f.pct, 1)}%;background:${rvFamilyColor(f.family)}" title="${esc(f.family)}: ${f.pct}% (${fmtEnTok(f.tokens)})"></div>`).join("")}
+        </div>
+        <div class="rv-fam-labels">
+          ${d.families.map((f) => `<span><span class="dot" style="background:${rvFamilyColor(f.family)};margin-right:4px"></span>${esc(f.family)} <b>${f.pct}%</b> (${fmtEnTok(f.tokens)})</span>`).join("")}
+        </div>
+        <div class="rv-lb">
+          ${d.models_top.map((m) => {
+            const col = modelColors.get(m.model);
+            const hl = sel === m.model;
+            const dim = sel && !hl;
+            const w = d.models_top[0]?.tokens ? Math.max(2, (100 * m.tokens) / d.models_top[0].tokens) : 0;
+            return `<div class="rv-lb-row${hl ? " hl" : ""}${dim ? " dim" : ""}" data-model="${esc(m.model)}">
+              <div class="rv-lb-top"><span class="nm">${esc(m.model)}</span><span class="vl">${fmtEnTok(m.tokens)} · ${m.pct}%</span></div>
+              <div class="rv-lb-track"><div class="rv-lb-fill" style="width:${w.toFixed(1)}%;background:${col}"></div></div>
+            </div>`;
+          }).join("")}
+        </div>
+        <div class="rv-anat-head"><span>Token Anatomy</span><span style="font-family:var(--mono)">${k.cache_hit_pct}% cached input</span></div>
+        <div class="rv-anat-bar">
+          ${anat.map(([lbl, val, col]) => `<div style="width:${Math.max((100 * val) / anatSum, val > 0 ? 1 : 0).toFixed(2)}%;background:${col}" title="${lbl}: ${fmtEnTok(val)}"></div>`).join("")}
+        </div>
+        <div class="rv-anat-leg">
+          ${anat.map(([lbl, val, col]) => `<span><span class="dot" style="background:${col};margin-right:4px"></span>${lbl} <b>${fmtEnTok(val)}</b></span>`).join("")}
+          ${k.reasoning ? `<span>Reasoning <b>${fmtEnTok(k.reasoning)}</b></span>` : ""}
+        </div>
+      </div>
+    </div>
+
+    ${d.subscriptions.length ? `
+    <div class="rv-card">
+      <div class="rv-head">
+        <h2>Subscriptions vs API List Value <span class="rv-pill good">${fmtEnUsd(k.savings_usd_micros)} saved vs API</span></h2>
+        <span class="muted" style="font-family:var(--mono);font-size:.76rem">Paid ${fmtEnUsd(k.sub_paid_usd_micros)} (pro-rated) vs ${fmtEnUsd(k.sub_value_usd_micros)} API value${k.roi_multiple ? ` · ${k.roi_multiple}× ROI` : ""}</span>
+      </div>
+      <div class="rv-subs-grid">
+        ${d.subscriptions.map((s) => `
+          <div class="rv-sub-card">
+            <div class="rv-sub-top">
+              <span class="rv-sub-name">${esc(s.plan)}</span>
+              <span class="rv-sub-mult">${s.multiple != null ? `${s.multiple}×` : "–"}</span>
+            </div>
+            <div class="rv-sub-vals">API value: <b>${fmtEnUsd(s.api_value_usd_micros)}${s.value_is_lower_bound ? "+" : ""}</b></div>
+            <div class="rv-sub-vals">Sub fee: <b>${fmtEnUsd(s.paid_fee_usd_micros)}</b>${s.paid_fee_usd_micros !== s.list_fee_usd_micros ? ` (list ${fmtEnUsd(s.list_fee_usd_micros)})` : ""}</div>
+          </div>
+        `).join("")}
+      </div>
+    </div>` : ""}
+
+    <div class="rv-bot">
+      <div class="rv-card rv-cal-wrap">
+        <div class="rv-head">
+          <h2>GitHub-Style Activity Calendar <span class="rv-pill good">${k.active_days} active days · ${k.best_streak}d best streak</span></h2>
+          <span class="muted" style="font-size:.75rem">Intensity by daily ${heatMode}</span>
+        </div>
+        ${renderReviewCalendarSvg(d.calendar, d.start, d.end, heatMode)}
+        <div class="rv-cal-foot">
+          <span id="rv-cal-tip">Hover any square for exact tokens, API value, steps and #1 model of the day.</span>
+          <span class="rv-cal-scale">Less
+            <i style="background:${css("--heat-0")}"></i>
+            <i style="background:${css("--heat-1")}"></i>
+            <i style="background:${css("--heat-2")}"></i>
+            <i style="background:${css("--heat-3")}"></i>
+          More</span>
+        </div>
+      </div>
+
+      <div class="rv-card">
+        <div class="rv-head">
+          <h2>Weekly Rhythm &amp; Peaks</h2>
+          <span class="muted" style="font-size:.75rem">Mon–Sun</span>
+        </div>
+        ${renderReviewWeeklySvg(d.weekly_rhythm, heatMode)}
+        ${d.peak_day ? `
+        <div class="rv-peak">
+          <div>
+            <div class="pk-l">Peak Single Day</div>
+            <div class="pk-d">${esc(fmtEnDate(d.peak_day.day))}</div>
+          </div>
+          <div class="pk-v">
+            <div>${fmtEnTok(d.peak_day.tokens)} tok</div>
+            <div class="pk-s">${fmtEnUsd(d.peak_day.cost_usd_micros)}${d.peak_day.steps ? ` · ${d.peak_day.steps.toLocaleString("en-US")} steps` : ""}</div>
+          </div>
+        </div>` : ""}
+        <div class="rv-subhead">Tools &amp; Agents</div>
+        <div class="rv-chips">
+          ${d.sources_breakdown.map((s) => `<span class="rv-chip">${esc(s.label)} <span>${fmtEnTok(s.tokens)}</span></span>`).join("")}
+        </div>
+        ${d.top_tools.length ? `
+        <div class="rv-subhead">Top Tools Used</div>
+        <div class="rv-chips">
+          ${d.top_tools.slice(0, 6).map((t) => `<span class="rv-chip">${esc(t.tool)} <span>${fmtEnTok(t.calls)}</span></span>`).join("")}
+        </div>` : ""}
+      </div>
+    </div>
+  </div>`;
+
+  // Bind review controls
+  host.querySelector("#rv-chart-mode")?.addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    reviewState.chartMode = b.dataset.v; renderReview();
+  });
+  host.querySelector("#rv-heat-mode")?.addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b || b.disabled) return;
+    reviewState.heatMode = b.dataset.v; renderReview();
+  });
+  host.querySelector("#rv-theme-btn")?.addEventListener("click", () => {
+    document.getElementById("theme").click();
+  });
+  host.querySelector("#rv-print-btn")?.addEventListener("click", () => window.print());
+  host.querySelectorAll("[data-model]").forEach((el) => {
+    el.addEventListener("click", () => {
+      const m = el.dataset.model;
+      reviewState.selectedModel = reviewState.selectedModel === m ? null : m;
+      renderReview();
+    });
+  });
+  const tipEl = host.querySelector("#rv-cal-tip");
+  if (tipEl) {
+    host.querySelectorAll(".rv-cell").forEach((cell) => {
+      cell.addEventListener("mouseenter", () => { tipEl.textContent = cell.dataset.tip; });
+    });
+  }
+}
+
+async function loadReview() {
+  try {
+    reviewState.data = await getJson("api/review");
+    renderReview();
+  } catch (e) {
+    document.getElementById("review-view").innerHTML = `<div class="rv-card"><p class="err">${esc(e.message)}</p></div>`;
+  }
+}
+
+function setView(view) {
+  reviewState.view = view === "review" ? "review" : "dashboard";
+  const isReview = reviewState.view === "review";
+  document.getElementById("dashboard-view").hidden = isReview;
+  document.getElementById("review-view").hidden = !isReview;
+  document.getElementById("dash-controls").style.display = isReview ? "none" : "";
+  if (isReview) replayBtn.hidden = true;
+  document.querySelectorAll("#view-tabs button").forEach((b) => {
+    b.setAttribute("aria-selected", String(b.dataset.view === reviewState.view));
+  });
+  if (isReview) {
+    if (!reviewState.data) loadReview();
+    else renderReview();
+  } else {
+    renderAll();
+  }
+}
+
+document.getElementById("view-tabs").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-view]"); if (!b) return;
+  setView(b.dataset.view);
+});
+
+const urlParams = new URLSearchParams(location.search);
+if (urlParams.get("slide") === "1") document.body.classList.add("slide-mode");
+if (urlParams.get("view") === "review" || location.hash === "#review") {
+  setView("review");
 }
 
 if (!window.echarts) showError(new Error("Nie udało się wczytać ECharts (cdn.jsdelivr.net)."));

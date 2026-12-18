@@ -21,7 +21,7 @@ import json
 import random
 import sqlite3
 
-from andvari import db
+from andvari import activity, db
 from andvari.advisor import WEEKDAYS
 from andvari.ingest import Row, upsert
 
@@ -189,9 +189,23 @@ def build(path: str, today: dt.date, empty: bool = False) -> dict:
             (provider, name, started_on, (today + dt.timedelta(days=85)).isoformat()))
         conn.commit()
         _quota(conn, today)
+        _activity(conn, today)
     summary = _summary(conn, today)
     conn.close()
     return summary
+
+
+def _activity(conn: sqlite3.Connection, today: dt.date) -> None:
+    days = []
+    tools = []
+    for ago in (0, 1, 3, 7, 14):
+        d = (today - dt.timedelta(days=ago)).isoformat()
+        days.append(activity.ActivityDay(d, "claude", 2, 3, 18, 120, 65, 2))
+        days.append(activity.ActivityDay(d, "codex", 1, 1, 8, 45, 30, 1))
+        tools.append(activity.ActivityTool(d, "claude", "bash", 40, 2))
+        tools.append(activity.ActivityTool(d, "claude", "read", 25, 0))
+        tools.append(activity.ActivityTool(d, "codex", "shell", 30, 1))
+    activity.upsert(conn, days, tools, "lab-host", "owner")
 
 
 def _summary(conn: sqlite3.Connection, today: dt.date) -> dict:

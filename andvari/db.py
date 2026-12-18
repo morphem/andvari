@@ -202,6 +202,36 @@ CREATE TABLE IF NOT EXISTS credit_pool (
     note                  TEXT,
     PRIMARY KEY (provider, name, started_on)
 );
+
+-- Daily activity metrics (sessions, prompts, agent steps, tool calls) per space and source.
+-- No prompt text is stored. Tokens and cost stay in usage_daily (ccusage).
+CREATE TABLE IF NOT EXISTS activity_daily (
+    day           TEXT    NOT NULL,
+    machine       TEXT    NOT NULL,
+    person        TEXT    NOT NULL,
+    source        TEXT    NOT NULL,
+    sessions_main INTEGER NOT NULL DEFAULT 0,
+    sessions_sub  INTEGER NOT NULL DEFAULT 0,
+    prompts       INTEGER NOT NULL DEFAULT 0,
+    steps         INTEGER NOT NULL DEFAULT 0,
+    tool_calls    INTEGER NOT NULL DEFAULT 0,
+    tool_errors   INTEGER NOT NULL DEFAULT 0,
+    ingested_at   TEXT    NOT NULL,
+    PRIMARY KEY (day, machine, person, source)
+);
+
+-- Daily tool call counts per space, source and normalized tool name.
+CREATE TABLE IF NOT EXISTS activity_tool (
+    day         TEXT    NOT NULL,
+    machine     TEXT    NOT NULL,
+    person      TEXT    NOT NULL,
+    source      TEXT    NOT NULL,
+    tool        TEXT    NOT NULL,
+    calls       INTEGER NOT NULL DEFAULT 0,
+    errors      INTEGER NOT NULL DEFAULT 0,
+    ingested_at TEXT    NOT NULL,
+    PRIMARY KEY (day, machine, person, source, tool)
+);
 """
 
 # The owner did not confirm the ChatGPT Plus fee.

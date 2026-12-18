@@ -22,7 +22,7 @@ from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query, Reques
 from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import AfterValidator, BaseModel, Field, ValidationError, field_validator, model_validator
 
-from . import advisor, db, ingest, insights, model_catalog, queries, report
+from . import activity, advisor, db, ingest, insights, model_catalog, queries, report, review
 
 log = logging.getLogger("andvari")
 WEB_DIR = Path(os.environ.get("ANDVARI_WEB_DIR") or Path(__file__).parent.parent / "web")
@@ -80,6 +80,10 @@ def run_space(space: Space) -> None:
         with WRITE_LOCK:
             runs = ingest.ingest(conn, today=today(), machine_=space.machine,
                                  person_=space.person, env=space.env())
+            try:
+                activity.ingest_space(conn, space.machine, space.person, space.root)
+            except Exception:
+                log.exception("activity scan %s failed", space.machine)
         secs = (dt.datetime.now(dt.timezone.utc) - started).total_seconds()
         since = {source: run.since for source, run in runs.items()}
         errors = {source: run.error for source, run in runs.items() if run.stats is None}
@@ -247,6 +251,18 @@ def get_insights():
         conn.close()
 
 
+@app.get("/api/review")
+def get_review(year: str | None = None):
+    """Year in Review summary for the one-slider infographic tab."""
+    if year is not None and year != "all" and not (len(year) == 4 and year.isdigit()):
+        raise HTTPException(422, "year must be YYYY or 'all'")
+    conn = db.connect()
+    try:
+        return review.year_review(conn, today(), year=year)
+    finally:
+        conn.close()
+
+
 @app.get("/api/status")
 def status():
     return {"interval_s": INTERVAL_S, "spaces": [
@@ -305,6 +321,61 @@ def ingest_rows(body: IngestBody, authorization: str | None = Header(None)):
         conn.close()
     return {"inserted": s.inserted, "updated": s.updated,
             "unchanged": s.unchanged, "frozen": s.frozen}
+
+
+class ActivityDayIn(BaseModel):
+    day: dt.date
+    source: str = Field(pattern=NAME_RE.pattern)
+    sessions_main: int = Field(0, ge=0)
+    sessions_sub: int = Field(0, ge=0)
+    prompts: int = Field(0, ge=0)
+    steps: int = Field(0, ge=0)
+    tool_calls: int = Field(0, ge=0)
+    tool_errors: int = Field(0, ge=0)
+
+
+class ActivityToolIn(BaseModel):
+    day: dt.date
+    source: str = Field(pattern=NAME_RE.pattern)
+    tool: str = Field(min_length=1, max_length=64)
+    calls: int = Field(0, ge=0)
+    errors: int = Field(0, ge=0)
+
+
+class ActivityIngestBody(BaseModel):
+    machine: str = Field(pattern=NAME_RE.pattern)
+    person: str = Field(pattern=NAME_RE.pattern)
+    sources: list[str] | None = None
+    days: list[ActivityDayIn] = Field(default_factory=list, max_length=20000)
+    tools: list[ActivityToolIn] = Field(default_factory=list, max_length=50000)
+
+
+@app.post("/api/activity/ingest")
+def ingest_activity(body: ActivityIngestBody, authorization: str | None = Header(None)):
+    """Replace activity metrics for a remote machine and person."""
+    if not _key_ok(authorization):
+        raise HTTPException(401, "bad app key")
+    if body.machine in {s.machine for s in spaces()}:
+        raise HTTPException(409, f"machine {body.machine!r} is read by the server itself")
+    day_rows = [
+        activity.ActivityDay(r.day.isoformat(), r.source, r.sessions_main, r.sessions_sub,
+                             r.prompts, r.steps, r.tool_calls, r.tool_errors)
+        for r in body.days
+    ]
+    tool_rows = [
+        activity.ActivityTool(r.day.isoformat(), r.source, r.tool, r.calls, r.errors)
+        for r in body.tools
+    ]
+    conn = db.connect()
+    try:
+        with WRITE_LOCK:
+            res = activity.upsert(
+                conn, day_rows, tool_rows, body.machine, body.person,
+                sources=set(body.sources) if body.sources else None,
+            )
+    finally:
+        conn.close()
+    return res
 
 
 # --- quota ingest (separate key) ---------------------------------------------

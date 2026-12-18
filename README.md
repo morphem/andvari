@@ -88,6 +88,11 @@ Server (`andvari/server.py`):
   optional day and filter) that the page applies on "Pokaż mi". Deterministic rules on the
   database, no LLM call. The cache saving is an estimate (see the module docstring).
   Catalog insights describe changes from the last seven ledger days, including old and new monthly limits.
+- `GET /api/review?year=YYYY|all`: Year in Review payload (`andvari/review.py`) combining `usage_daily`
+  tokens, API list value, and pro-rated subscription fees with `activity_daily`/`activity_tool`
+  session, step, and tool metrics for the English one-slider infographic tab (`Podsumowanie`).
+- `POST /api/activity/ingest`: LAN-only app-key endpoint to replace daily activity and tool counts
+  for a remote machine and person.
 - `GET /api/health`.
 
 ### Quota advisor
