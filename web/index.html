@@ -1402,13 +1402,12 @@ function renderReviewCalendarSvg(calendar, startIso, endIso, mode) {
   const gridStart = new Date(startD);
   gridStart.setUTCDate(gridStart.getUTCDate() - startDow);
 
-  const vals = calendar.map((c) => mode === "steps" ? c.steps : c.tokens).filter((v) => v > 0).sort((a, b) => a - b);
+  const valOf = (c) => mode === "steps" ? (c.steps || c.prompts || 0) : c.tokens;
+  const vals = calendar.map(valOf).filter((v) => v > 0).sort((a, b) => a - b);
   const q = (p) => vals.length ? vals[Math.min(vals.length - 1, Math.floor(vals.length * p))] : 0;
-  const t1 = q(0.25), t2 = q(0.55), t3 = q(0.85);
+  const t1 = q(0.25), t2 = q(0.55);
   const heat = [css("--heat-0"), css("--heat-1"), css("--heat-2"), css("--heat-3")];
-  const level = (v) => v <= 0 ? 0 : v <= t1 ? 1 : v <= t2 ? 2 : v <= t3 ? 3 : 3;
-  // Use 4 distinct levels if data allows:
-  const level4 = (v) => v <= 0 ? 0 : v <= t1 ? 1 : v <= t2 ? 2 : 3;
+  const level4 = (v, hasAct) => v <= 0 ? (hasAct ? 1 : 0) : v <= t1 ? 1 : v <= t2 ? 2 : 3;
 
   const weeks = [];
   let cur = new Date(gridStart);
@@ -1434,14 +1433,18 @@ function renderReviewCalendarSvg(calendar, startIso, endIso, mode) {
     svg += `<text x="0" y="${padT + r * step + 10}" fill="${muted}" font-size="9.5" font-family="var(--sans)">${lbl}</text>`;
   });
 
-  // Month labels
-  let lastM = -1;
+  // Month labels (skip if too close to previous label)
+  let lastM = -1, lastX = -99;
   weeks.forEach((wk, wi) => {
     const firstIn = wk.find((d) => d.inRange);
     if (!firstIn) return;
     if (firstIn.month !== lastM) {
       lastM = firstIn.month;
-      svg += `<text x="${padL + wi * step}" y="11" fill="${muted}" font-size="9.5" font-family="var(--sans)">${EN_MONTHS[firstIn.month]}</text>`;
+      const lx = padL + wi * step;
+      if (lx - lastX >= 28) {
+        lastX = lx;
+        svg += `<text x="${lx}" y="11" fill="${muted}" font-size="9.5" font-family="var(--sans)">${EN_MONTHS[firstIn.month]}</text>`;
+      }
     }
   });
 
@@ -1449,10 +1452,13 @@ function renderReviewCalendarSvg(calendar, startIso, endIso, mode) {
     wk.forEach((d, ri) => {
       if (!d.inRange) return;
       const rec = byDay.get(d.iso);
-      const v = rec ? (mode === "steps" ? rec.steps : rec.tokens) : 0;
-      const col = heat[level4(v)];
+      const hasAct = Boolean(rec && (rec.steps || rec.prompts || rec.sessions));
+      const v = rec ? valOf(rec) : 0;
+      const col = heat[level4(v, hasAct)];
       const tip = rec
-        ? `${fmtEnDate(d.iso)} · ${fmtEnTok(rec.tokens)} tok · ${fmtEnUsd(rec.cost_usd_micros)} API · ${rec.steps.toLocaleString("en-US")} steps · #1 ${rec.top_model}`
+        ? (rec.tokens > 0
+          ? `${fmtEnDate(d.iso)} · ${fmtEnTok(rec.tokens)} tok · ${fmtEnUsd(rec.cost_usd_micros)} API · ${rec.steps.toLocaleString("en-US")} steps · #1 ${rec.top_model}`
+          : `${fmtEnDate(d.iso)} · ${rec.prompts} prompts · ${rec.sessions} sessions (token log pruned by 30d retention)`)
         : `${fmtEnDate(d.iso)} · No recorded activity`;
       svg += `<rect class="rv-cell" data-tip="${esc(tip)}" x="${padL + wi * step}" y="${padT + ri * step}" width="${cell}" height="${cell}" rx="3" fill="${col}"><title>${esc(tip)}</title></rect>`;
     });
@@ -1581,7 +1587,7 @@ function renderReview() {
       <div class="rv-card">
         <div class="rv-head">
           <h2>Historical Model Token Burn <span class="rv-pill">${reviewState.chartMode === "mix" ? "100% Share + Monthly Volume" : "Monthly Token Volume"}</span></h2>
-          <span class="muted" style="font-size:.75rem">${sel ? `Tracing ${esc(sel)} (click to clear)` : "Click any model to trace its trajectory"}</span>
+          <span class="muted" style="font-size:.75rem">${sel ? `Tracing ${esc(sel)} (click to clear)` : (d.token_start && d.token_start !== d.start ? `Token logs from ${esc(fmtEnShort(d.token_start))} · click any model to trace` : "Click any model to trace its trajectory")}</span>
         </div>
         ${renderReviewMonthlySvg(d.monthly, modelColors, topNames, reviewState.chartMode, sel)}
         <div class="rv-legend">

@@ -156,6 +156,9 @@ def year_review(conn: sqlite3.Connection, today: dt.date, year: str | None = Non
     start_date = dt.date.fromisoformat(start_iso)
     end_date = dt.date.fromisoformat(end_iso)
 
+    act_days_only = [a["day"] for a in act_rows if (a["sessions_main"] + a["sessions_sub"] + a["prompts"] + a["steps"]) > 0]
+    timeline_start_iso = min([start_iso, *act_days_only]) if act_days_only else start_iso
+
     total_input = sum(r["input"] for r in rows)
     total_cw = sum(r["cache_write"] for r in rows)
     total_cr = sum(r["cache_read"] for r in rows)
@@ -207,9 +210,13 @@ def year_review(conn: sqlite3.Connection, today: dt.date, year: str | None = Non
     )
 
     steps_by_day: dict[str, int] = defaultdict(int)
+    prompts_by_day: dict[str, int] = defaultdict(int)
+    sessions_by_day: dict[str, int] = defaultdict(int)
     act_by_source: dict[str, dict[str, int]] = defaultdict(lambda: {"sessions_main": 0, "sessions_sub": 0, "steps": 0})
     for a in act_rows:
         steps_by_day[a["day"]] += a["steps"]
+        prompts_by_day[a["day"]] += a["prompts"]
+        sessions_by_day[a["day"]] += a["sessions_main"] + a["sessions_sub"]
         act_by_source[a["source"]]["sessions_main"] += a["sessions_main"]
         act_by_source[a["source"]]["sessions_sub"] += a["sessions_sub"]
         act_by_source[a["source"]]["steps"] += a["steps"]
@@ -313,26 +320,30 @@ def year_review(conn: sqlite3.Connection, today: dt.date, year: str | None = Non
         for src, tok in sorted(src_tok.items(), key=lambda kv: kv[1], reverse=True)
     ]
 
-    # Calendar & weekly rhythm
+    # Calendar & weekly rhythm (union of token days and activity-only days)
     calendar = []
     dow_tok = [0] * 7
     dow_steps = [0] * 7
     dow_days = [0] * 7
-    all_active_days = sorted(day_tokens.keys())
+    all_active_days = sorted(set(day_tokens.keys()) | set(act_days_only))
     for d in all_active_days:
-        tok = day_tokens[d]
+        tok = day_tokens.get(d, 0)
         st = steps_by_day.get(d, 0)
-        top_m = max(day_model_tok[d].items(), key=lambda kv: kv[1])[0]
+        pr = prompts_by_day.get(d, 0)
+        se = sessions_by_day.get(d, 0)
+        top_m = max(day_model_tok[d].items(), key=lambda kv: kv[1])[0] if d in day_model_tok else ""
         calendar.append({
             "day": d,
             "tokens": tok,
-            "cost_usd_micros": day_cost[d],
+            "cost_usd_micros": day_cost.get(d, 0),
             "steps": st,
+            "prompts": pr,
+            "sessions": se,
             "top_model": top_m,
         })
         dow = dt.date.fromisoformat(d).weekday()
         dow_tok[dow] += tok
-        dow_steps[dow] += st
+        dow_steps[dow] += st or pr
         dow_days[dow] += 1
 
     weekly_rhythm = [
@@ -340,14 +351,16 @@ def year_review(conn: sqlite3.Connection, today: dt.date, year: str | None = Non
         for i in range(7)
     ]
 
-    peak = max(calendar, key=lambda c: c["tokens"]) if calendar else None
+    token_cal = [c for c in calendar if c["tokens"] > 0]
+    peak = max(token_cal, key=lambda c: c["tokens"]) if token_cal else None
 
     return {
         "empty": False,
         "year": chosen_year,
         "available_years": available_years,
         "generated_at": dt.datetime.now(dt.UTC).isoformat(timespec="seconds").replace("+00:00", "Z"),
-        "start": start_iso,
+        "start": timeline_start_iso,
+        "token_start": start_iso,
         "end": end_iso,
         "kpis": {
             "tokens_total": tokens_total,
